@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5
+
+- Log Meralco's reason when it refuses to renew the sign-in, without account details.
+
 ## 0.1.4
 
 - Track your own meter estimate: take a reading at noon on the meter reading day, then correct the last reading and the offset when the bill arrives.

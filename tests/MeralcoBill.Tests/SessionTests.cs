@@ -117,4 +117,12 @@ public class SessionTests
         Assert.Equal((Helpers.Token("access", Helpers.Now, 7), refresh, "dev"), (s.AccessToken, s.RefreshToken, s.DeviceId));
         Assert.Equal("App-Version", Assert.Single(s.Headers).Key);
     }
+
+    [Fact]
+    public void Refusal_reasons_never_contain_account_details()
+    {
+        var body = System.Text.Json.Nodes.JsonNode.Parse("""{"error":{"message":"Session of juan@example.com for 1234567890 was replaced","code":"E401"},"traceid":"abc"}""");
+        Assert.Equal("Session of *** for *** was replaced / E401", MeralcoApi.Reason(body));
+        Assert.Null(MeralcoApi.Reason(null));
+    }
 }

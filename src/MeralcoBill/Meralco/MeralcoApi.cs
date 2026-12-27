@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using MeralcoBill.Shared;
 
 namespace MeralcoBill.Meralco;
@@ -13,11 +14,12 @@ public sealed class SignInNeededException(string message) : Exception(message);
 /// Read-only client for the API behind the My Meralco app. It only ever sends GET requests.
 /// Renews the access token when it expires, saving a rotated refresh token before anything uses the new session.
 /// </summary>
-public sealed class MeralcoApi(HttpClient http, Uri apiBase, SessionStore store, TimeProvider time)
+public sealed partial class MeralcoApi(HttpClient http, Uri apiBase, SessionStore store, TimeProvider time)
 {
     private static readonly TimeSpan ExpiryMargin = TimeSpan.FromMinutes(1);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private Session? _session = store.Load();
+    private DateTimeOffset? _renewedAt;
 
     public bool SignedIn => _session is not null;
     public Session? Current => _session;
@@ -143,7 +145,8 @@ public sealed class MeralcoApi(HttpClient http, Uri apiBase, SessionStore store,
         var (status, body) = await SendAsync(s.RenewUrl!, s.RefreshToken!, ct);
         if (status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.UnprocessableEntity)
         {
-            throw new SignInNeededException($"My Meralco refused to renew the session (HTTP {(int)status})");
+            var age = _renewedAt is { } at ? $"{(time.GetUtcNow() - at).TotalMinutes:0} minutes after the last renewal" : "first renewal since the add-on started";
+            throw new SignInNeededException($"My Meralco refused to renew the session (HTTP {(int)status}, {Reason(body) ?? "no reason given"}; {age}, access token valid until {Local(Jwt.Expiry(s.AccessToken))}, sign-in valid until {Local(Jwt.Expiry(s.RefreshToken))})");
         }
         if ((int)status is < 200 or >= 300)
         {
@@ -157,6 +160,7 @@ public sealed class MeralcoApi(HttpClient http, Uri apiBase, SessionStore store,
         var renewed = s with { AccessToken = access, RefreshToken = refresh ?? s.RefreshToken };
         store.Save(renewed); // before use: a rotated refresh token would otherwise be lost in a crash
         _session = renewed;
+        _renewedAt = time.GetUtcNow();
         Log.Info($"session renewed{(refresh is null ? "" : " (new refresh token)")}, access valid until {Local(Jwt.Expiry(access))}, sign-in valid until {Local(Jwt.Expiry(renewed.RefreshToken))}");
     }
 
@@ -187,6 +191,19 @@ public sealed class MeralcoApi(HttpClient http, Uri apiBase, SessionStore store,
             return (resp.StatusCode, null);
         }
     }
+
+    /// <summary>Meralco's own words for a refusal, without anything that could identify the account.</summary>
+    internal static string? Reason(JsonNode? body)
+    {
+        string[] keys = ["msg", "message", "error", "error_code", "code", "detail", "description"];
+        var words = Json.Objects(body).SelectMany(o => keys.Select(k => Json.Text(o[k]))).OfType<string>().Distinct()
+            .Select(t => PrivateRegex().Replace(t, "***")).ToList();
+        return words.Count == 0 ? null : string.Join(" / ", words) is var all && all.Length > 200 ? all[..200] : string.Join(" / ", words);
+    }
+
+    // Emails, tokens and long numbers.
+    [GeneratedRegex(@"\S+@\S+|[\w.-]{25,}|\d{5,}")]
+    private static partial Regex PrivateRegex();
 
     internal static string Local(DateTimeOffset? t) => t?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "unknown";
 
