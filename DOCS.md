@@ -18,6 +18,7 @@ When the sign-in stops working, you get a **Meralco needs login** notification a
 |---|---|---|
 | `check_schedule` | `0 9 * * *` | When to check, as cron (minute hour day month weekday) in your Home Assistant time zone |
 | `service_id` | empty | Your 12-digit SIN, only if you have more than one service |
+| `remember_browser` | `false` | Keep the browser between sign-ins, so Google and Meralco may skip some checks. See Privacy |
 | `mqtt_topic_prefix` | `meralco_bill` | Start of the MQTT topics and entity ids |
 | `notify_service` | empty | Phone to notify, for example `notify.mobile_app_my_phone` |
 | `notify_new_bill` | `true` | Notify when a new bill arrives (needs `notify_service`) |
@@ -108,5 +109,5 @@ triggers:
 ## Privacy
 
 - The session and the last values are kept in the add-on's private `/data` folder. They are included in Home Assistant backups, so treat those as private.
-- The browser and its profile are deleted when the sign-in window closes.
+- The browser and its profile are deleted when the sign-in window closes, unless `remember_browser` is on. Then your Google login stays in `/data/browser`, where anyone with full access to the server could use it. It is left out of backups. **Forget this sign-in**, or turning the option off, deletes it.
 - Account numbers, names and tokens are never logged or published over MQTT.

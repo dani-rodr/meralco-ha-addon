@@ -52,7 +52,8 @@ public static class WebUi
 
         app.MapGet("/api/status", () => Results.Text(new JsonObject
         {
-            ["signedIn"] = api.SignedIn,
+            ["signedIn"] = api.SignedIn && !poller.SignInNeeded,
+            ["remembered"] = login.Remembered,
             ["canRenew"] = api.Current?.CanRenew ?? false,
             ["login"] = login.State.ToString(),
             ["loginMessage"] = login.Message,
@@ -64,7 +65,7 @@ public static class WebUi
         app.MapPost("/api/login/start", () => { login.Start(); return Results.NoContent(); });
         app.MapPost("/api/login/stop", async () => { await login.StopAsync(); return Results.NoContent(); });
         app.MapPost("/api/refresh", () => { poller.RefreshNow(); return Results.NoContent(); });
-        app.MapPost("/api/signout", async (CancellationToken ct) => { await api.SignOutAsync(ct); poller.RefreshNow(); return Results.NoContent(); });
+        app.MapPost("/api/signout", async (CancellationToken ct) => { await login.ForgetAsync(); await api.SignOutAsync(ct); poller.RefreshNow(); return Results.NoContent(); });
         app.MapPost("/api/page-error", async (HttpRequest request, CancellationToken ct) =>
         {
             var buffer = new byte[300];

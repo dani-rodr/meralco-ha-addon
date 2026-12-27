@@ -156,6 +156,11 @@ public sealed partial class MeralcoApi(HttpClient http, Uri apiBase, SessionStor
         var (access, refresh) = TokenFinder.Find(body);
         if (access is null)
         {
+            // "Invalid refresh-token" comes with HTTP 200.
+            if (Reason(body) is { } reason && reason.Contains("token", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new SignInNeededException($"My Meralco refused to renew the session ({reason})");
+            }
             throw new InvalidDataException($"no access token in the renewal answer (HTTP {(int)status}, {Reason(body) ?? "no reason given"}): {Json.Shape(body)}");
         }
         var renewed = s with { AccessToken = access, RefreshToken = refresh ?? s.RefreshToken };

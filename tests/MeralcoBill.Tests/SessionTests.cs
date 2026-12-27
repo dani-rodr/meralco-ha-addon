@@ -58,6 +58,13 @@ public class SessionTests
     }
 
     [Fact]
+    public async Task Asks_for_a_sign_in_when_the_refusal_comes_with_http_200()
+    {
+        var (api, _, _) = Make(Helpers.Session(Helpers.Now.AddMinutes(-5)), _ => (HttpStatusCode.OK, """{"msg":"Invalid refresh-token","traceid":"x"}"""));
+        await Assert.ThrowsAsync<SignInNeededException>(() => api.BillListAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task Never_sends_the_token_to_another_host()
     {
         var (api, http, _) = Make(Helpers.Session(Helpers.Now.AddMinutes(-5), new Uri("https://evil.example/renew")), _ => (HttpStatusCode.OK, "{}"));

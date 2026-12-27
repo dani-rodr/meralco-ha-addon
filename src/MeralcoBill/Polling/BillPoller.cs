@@ -28,6 +28,7 @@ public sealed class BillPoller(
     public JsonObject State => _saved["state"] as JsonObject ?? [];
     public JsonObject Charges => _saved["charges"] as JsonObject ?? [];
     public string? Problem { get; private set; }
+    public bool SignInNeeded => _signInNeeded == true;
     public DateTimeOffset? NextCheck { get; private set; }
 
     public void RefreshNow()

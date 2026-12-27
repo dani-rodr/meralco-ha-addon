@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7
+
+- New option `remember_browser` (off by default): keep the sign-in browser's logins, so Google may skip its 2-step check next time. Never included in backups.
+- Ask for a sign-in when Meralco answers "Invalid refresh-token", and stop saying "Signed in" on the page when the session is no longer accepted.
+
 ## 0.1.6
 
 - Renew the sign-in before its short-lived access token runs out (about every 11 minutes) instead of every 6 hours. Meralco was revoking the session in between.

@@ -5,6 +5,9 @@ configuration:
   service_id:
     name: Service ID Number (SIN)
     description: Leave empty for the first service on your account. Set it only if you have more than one.
+  remember_browser:
+    name: Remember the sign-in browser
+    description: Keep the browser's logins between sign-ins, so Google may skip its 2-step check. This stores your Google login on this server (never in backups). Forget this sign-in deletes it.
   mqtt_topic_prefix:
     name: MQTT topic prefix
     description: Topics start with this.

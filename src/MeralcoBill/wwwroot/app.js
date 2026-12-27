@@ -32,13 +32,13 @@ function show(s) {
   if (s.login === 'WaitingForUser' && !rfb && !connecting) connect();
   if (!busy) disconnect();
 
-  const notice = s.login === 'Failed' ? s.loginMessage : s.signedIn ? (s.problem ?? (s.login === 'Done' ? s.loginMessage : null)) : (s.loginMessage ?? s.problem);
+  const notice = s.login === 'Failed' ? s.loginMessage : s.signedIn ? (s.problem ?? (s.login === 'Done' ? s.loginMessage : null)) : ((s.login === 'Done' ? null : s.loginMessage) ?? s.problem);
   $('notice').textContent = notice ?? '';
   $('notice').hidden = !notice;
   $('signin-title').textContent = s.signedIn ? 'Signed in to My Meralco' : 'Sign in to My Meralco';
   $('start').textContent = s.signedIn ? 'Sign in again' : 'Sign in';
   $('start').className = s.signedIn ? 'quiet' : '';
-  $('signout').hidden = !s.signedIn;
+  $('signout').hidden = !s.signedIn && !s.remembered;
   $('refresh').hidden = !s.signedIn;
 
   $('bill').hidden = b.last_update == null;

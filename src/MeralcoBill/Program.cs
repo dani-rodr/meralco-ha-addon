@@ -67,7 +67,7 @@ using var mqtt = new MqttPublisher(ha.MqttBrokerAsync, options.MqttTopicPrefix, 
 poller = new BillPoller(api, options, ha, mqtt.SetAsync, BillPdfReader.ReadAsync, Path.Combine(runtime.DataDir, "state.json"), TimeProvider.System,
     new MeterTracker(ha, options, Path.Combine(runtime.DataDir, "meter.json"), TimeProvider.System));
 
-var login = new LoginBrowser(runtime, async (session, c) =>
+var login = new LoginBrowser(runtime, options.RememberBrowser, async (session, c) =>
 {
     await api.AdoptAsync(session, c);
     if (session.CanRenew)
@@ -76,6 +76,11 @@ var login = new LoginBrowser(runtime, async (session, c) =>
     }
     poller.RefreshNow();
 });
+
+if (!options.RememberBrowser)
+{
+    await login.ForgetAsync(); // the option was turned off
+}
 
 await using var web = WebUi.Build(runtime, api, login, poller);
 await web.StartAsync(ct);

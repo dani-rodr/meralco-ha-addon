@@ -12,21 +12,24 @@ public enum LoginState { Idle, Starting, WaitingForUser, Finishing, Done, Failed
 /// <summary>
 /// The sign-in window: a normal Chromium on a virtual screen that the user drives from the add-on page. The add-on
 /// never types anything and never looks at pages outside My Meralco. DevTools is attached only while the tab is on the
-/// My Meralco site, so it is off during the Google sign-in. The browser profile is deleted afterwards.
+/// My Meralco site, so it is off during the Google sign-in. The browser profile is deleted afterwards, unless the user
+/// asked to keep it (remember_browser).
 /// </summary>
-public sealed class LoginBrowser(Runtime runtime, Func<Session, CancellationToken, Task> onSignedIn)
+public sealed class LoginBrowser(Runtime runtime, bool remember, Func<Session, CancellationToken, Task> onSignedIn)
 {
     public const int Width = 540, Height = 960, VncPort = 5900;
     private const int DevToolsPort = 9222;
     private const string Display = ":99";
     private static readonly TimeSpan Limit = TimeSpan.FromMinutes(15);
 
+    private readonly string _kept = Path.Combine(runtime.DataDir, "browser");
     private readonly Lock _lock = new();
     private CancellationTokenSource? _cts;
     private Task _run = Task.CompletedTask;
 
     public LoginState State { get; private set; }
     public string? Message { get; private set; }
+    public bool Remembered => Directory.Exists(_kept);
 
     public void Start()
     {
@@ -58,6 +61,14 @@ public sealed class LoginBrowser(Runtime runtime, Func<Session, CancellationToke
         await run;
     }
 
+    /// <summary>Closes the window and deletes the kept browser profile, Google login included.</summary>
+    public async Task ForgetAsync()
+    {
+        await StopAsync();
+        Delete(_kept);
+        (State, Message) = (LoginState.Idle, null);
+    }
+
     /// <summary>Checks that the programs the sign-in window needs are installed and start.</summary>
     public static async Task<bool> CheckAsync(CancellationToken ct)
     {
@@ -65,7 +76,7 @@ public sealed class LoginBrowser(Runtime runtime, Func<Session, CancellationToke
         var processes = new List<Process>();
         try
         {
-            await StartProcessesAsync(processes, dir, new Uri("about:blank"), ct);
+            await StartProcessesAsync(processes, dir, Path.Combine(dir, "profile"), new Uri("about:blank"), ct);
             Console.WriteLine($"sign-in browser starts: {(await TabsAsync(ct)).Count} tab(s)");
             return true;
         }
@@ -81,11 +92,16 @@ public sealed class LoginBrowser(Runtime runtime, Func<Session, CancellationToke
         var processes = new List<Process>();
         try
         {
-            await StartProcessesAsync(processes, dir, runtime.AppUrl, ct);
+            if (!remember)
+            {
+                Delete(_kept);
+            }
+            await StartProcessesAsync(processes, dir, remember ? _kept : Path.Combine(dir, "profile"), runtime.AppUrl, ct);
             State = LoginState.WaitingForUser;
             Log.Info("sign-in window is open");
             var session = await WatchAsync(ct);
             State = LoginState.Finishing;
+            await CloseBrowserAsync(processes);
             CleanUp(processes, dir); // before the token is used elsewhere: the app in the browser must not renew it too
             await onSignedIn(session, CancellationToken.None);
             (State, Message) = (LoginState.Done, session.CanRenew
@@ -104,7 +120,30 @@ public sealed class LoginBrowser(Runtime runtime, Func<Session, CancellationToke
         }
         finally
         {
+            await CloseBrowserAsync(processes);
             CleanUp(processes, dir);
+        }
+    }
+
+    /// <summary>Lets Chromium save its logins. Killing it would lose the newest ones, which is fine when nothing is kept.</summary>
+    private async Task CloseBrowserAsync(List<Process> processes)
+    {
+        if (!remember || processes.Count == 0)
+        {
+            return;
+        }
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        try
+        {
+            using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false });
+            var info = JsonNode.Parse(await http.GetStringAsync($"http://127.0.0.1:{DevToolsPort}/json/version", limit.Token));
+            await using var browser = await DevTools.ConnectAsync(new Uri((string)info!["webSocketDebuggerUrl"]!), limit.Token);
+            await browser.SendAsync("Browser.close", null, limit.Token);
+            await processes[^1].WaitForExitAsync(limit.Token);
+        }
+        catch (Exception e) when (e is HttpRequestException or JsonException or System.Net.WebSockets.WebSocketException or InvalidOperationException or OperationCanceledException or TimeoutException)
+        {
+            Log.Debug($"the browser did not close by itself: {e.GetType().Name}");
         }
     }
 
@@ -234,7 +273,7 @@ public sealed class LoginBrowser(Runtime runtime, Func<Session, CancellationToke
         return true;
     }
 
-    private static async Task StartProcessesAsync(List<Process> processes, string dir, Uri url, CancellationToken ct)
+    private static async Task StartProcessesAsync(List<Process> processes, string dir, string userData, Uri url, CancellationToken ct)
     {
         Process Run(string file, params string[] args)
         {
@@ -253,14 +292,31 @@ public sealed class LoginBrowser(Runtime runtime, Func<Session, CancellationToke
 
         Run("Xvfb", Display, "-screen", "0", $"{Width}x{Height}x24", "-nolisten", "tcp");
         // Chromium's "Save password?" bubble would cover the OTP field on this narrow screen.
-        var profile = Directory.CreateDirectory(Path.Combine(dir, "profile", "Default")).FullName;
-        await File.WriteAllTextAsync(Path.Combine(profile, "Preferences"),
+        var profile = userData;
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(profile);
+        }
+        else
+        {
+            Directory.CreateDirectory(profile, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+        // A lock left by an earlier container would make Chromium refuse the profile.
+        foreach (var name in new[] { "SingletonLock", "SingletonSocket", "SingletonCookie" })
+        {
+            File.Delete(Path.Combine(profile, name));
+        }
+        var preferences = Path.Combine(Directory.CreateDirectory(Path.Combine(profile, "Default")).FullName, "Preferences");
+        if (!File.Exists(preferences))
+        {
+            await File.WriteAllTextAsync(preferences,
             """{"credentials_enable_service":false,"credentials_enable_autosignin":false,"profile":{"password_manager_enabled":false},"autofill":{"profile_enabled":false,"credit_card_enabled":false}}""", ct);
+        }
         await WaitForAsync(() => Task.FromResult(File.Exists($"/tmp/.X11-unix/X{Display[1..]}")), "the virtual screen", ct);
         Run("openbox");
         Run("x11vnc", "-display", Display, "-localhost", "-rfbport", VncPort.ToString(), "-forever", "-shared", "-nopw", "-quiet", "-noxdamage");
         // No --enable-automation and no headless mode: Google refuses browsers that say they are automated.
-        Run(Chromium(), $"--app={url}", $"--user-data-dir={Path.Combine(dir, "profile")}", $"--remote-debugging-port={DevToolsPort}",
+        Run(Chromium(), $"--app={url}", $"--user-data-dir={profile}", $"--disk-cache-dir={Path.Combine(dir, "cache")}", "--hide-crash-restore-bubble", $"--remote-debugging-port={DevToolsPort}",
             "--remote-debugging-address=127.0.0.1", $"--window-size={Width},{Height}", "--window-position=0,0", "--start-maximized",
             "--no-sandbox", "--test-type", "--no-first-run", "--no-default-browser-check", "--disable-dev-shm-usage",
             "--disable-gpu", "--enable-unsafe-swiftshader", "--disable-sync", "--disable-features=Translate", "--password-store=basic", "--lang=en-US");
@@ -316,6 +372,11 @@ public sealed class LoginBrowser(Runtime runtime, Func<Session, CancellationToke
         processes.Clear();
         File.Delete($"/tmp/.X{Display[1..]}-lock");
         File.Delete($"/tmp/.X11-unix/X{Display[1..]}");
+        Delete(dir);
+    }
+
+    private static void Delete(string dir)
+    {
         for (var i = 0; i < 5 && Directory.Exists(dir); i++)
         {
             try

@@ -11,6 +11,7 @@ public sealed record AddonOptions
 {
     public string CheckSchedule { get; init; } = "0 9 * * *";
     public string ServiceId { get; init; } = "";
+    public bool RememberBrowser { get; init; }
     public string MqttTopicPrefix { get; init; } = "meralco_bill";
     public string NotifyService { get; init; } = "";
     public bool NotifyNewBill { get; init; } = true;
@@ -24,7 +25,7 @@ public sealed record AddonOptions
     public string LogLevel { get; init; } = "info";
 
     public static readonly string[] Keys =
-        ["check_schedule", "service_id", "mqtt_topic_prefix", "notify_service", "notify_new_bill", "notify_unpaid", "track_meter",
+        ["check_schedule", "service_id", "remember_browser", "mqtt_topic_prefix", "notify_service", "notify_new_bill", "notify_unpaid", "track_meter",
          "energy_entity", "offset_entity", "last_reading_entity", "unmeasured_watts_entity", "unmeasured_energy_entity", "log_level"];
 
     public static AddonOptions Load(string path = "/data/options.json", Func<string, string?>? env = null)
@@ -43,6 +44,7 @@ public sealed record AddonOptions
         {
             CheckSchedule = Str("check_schedule", d.CheckSchedule),
             ServiceId = Str("service_id", d.ServiceId).Replace(" ", "", StringComparison.Ordinal),
+            RememberBrowser = Flag("remember_browser", d.RememberBrowser),
             MqttTopicPrefix = Str("mqtt_topic_prefix", d.MqttTopicPrefix).Trim('/'),
             NotifyService = Str("notify_service", d.NotifyService).Replace("notify.", "", StringComparison.Ordinal),
             NotifyNewBill = Flag("notify_new_bill", d.NotifyNewBill),

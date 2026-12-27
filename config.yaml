@@ -1,5 +1,5 @@
 name: Meralco Bill
-version: "0.1.6"
+version: "0.1.7"
 slug: meralco-bill
 description: Reads your own My Meralco bill (amount due, due date, kWh, rate, charges) and publishes it over MQTT.
 url: "https://github.com/dani-rodr/meralco-ha-addon"
@@ -7,6 +7,8 @@ arch:
   - amd64
   - aarch64
 init: false
+backup_exclude:
+  - "*/browser" # may hold a Google login (remember_browser)
 startup: application
 homeassistant_api: true
 ingress: true
@@ -18,6 +20,7 @@ services:
 options:
   check_schedule: "0 9 * * *"
   service_id: ""
+  remember_browser: false
   mqtt_topic_prefix: meralco_bill
   notify_service: ""
   notify_new_bill: true
@@ -32,6 +35,7 @@ options:
 schema:
   check_schedule: str
   service_id: str
+  remember_browser: bool
   mqtt_topic_prefix: str
   notify_service: str
   notify_new_bill: bool
