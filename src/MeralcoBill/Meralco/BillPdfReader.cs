@@ -11,6 +11,9 @@ namespace MeralcoBill.Meralco;
 /// </summary>
 public static partial class BillPdfReader
 {
+    /// <summary>Raise this when the reader changes, so the current bill is read again after an update.</summary>
+    public const int Version = 2;
+
     internal sealed record Word(string Text, double X0, double Y0, double X1, double Y1)
     {
         public double Height => Y1 - Y0;
@@ -54,10 +57,15 @@ public static partial class BillPdfReader
         var words = Words(bboxHtml);
         var lines = Lines(words);
 
-        DateOnly? Date(string label) => Below(lines, label).Select(t => DateRegex().Match(t)).Where(m => m.Success).Select(m => Dates.Parse(m.Value)).FirstOrDefault(d => d is not null);
         decimal? Number(string label) => Below(lines, label).Select(FirstNumber).FirstOrDefault(n => n is not null);
 
         var period = Below(lines, "Billing Period").Select(t => PeriodRegex().Match(t)).FirstOrDefault(m => m.Success);
+        var periodEnd = Dates.Parse(period?.Groups[2].Value);
+        // The billing period is printed so close to the bill date that both can read as one text. Every other date
+        // on the bill comes after the period, which tells them apart.
+        DateOnly? Date(string label) => Below(lines, label).SelectMany(t => DateRegex().Matches(t)).Select(m => Dates.Parse(m.Value))
+            .FirstOrDefault(d => d is not null && (periodEnd is null || d > periodEnd));
+
         var charges = new Dictionary<string, decimal>();
         foreach (var (key, label) in ChargeLabels)
         {
@@ -70,7 +78,7 @@ public static partial class BillPdfReader
         return new BillPdf
         {
             PeriodStart = Dates.Parse(period?.Groups[1].Value),
-            PeriodEnd = Dates.Parse(period?.Groups[2].Value),
+            PeriodEnd = periodEnd,
             BillDate = Date("Bill Date"),
             DueDate = Date("Due Date"),
             NextReadingDate = Date("Date of Next Meter Reading"),

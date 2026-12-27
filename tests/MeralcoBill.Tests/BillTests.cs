@@ -24,6 +24,15 @@ public class BillTests
     }
 
     [Fact]
+    public void Tells_the_bill_date_from_the_period_printed_right_before_it()
+    {
+        static string Word(string text, int x, int y) => $"""<word xMin="{x}" yMin="{y}" xMax="{x + 19}" yMax="{y + 8}">{text}</word>""";
+        var values = "13 Mar 2026 to 12 Apr 2026 15 Apr 2026".Split(' ').Select((w, i) => Word(w, 40 + (i * 20), 20));
+        var b = BillPdfReader.Parse($"""<page width="595" height="842">{Word("Billing", 40, 5)}{Word("Period", 60, 5)}{Word("Bill", 180, 5)}{Word("Date", 200, 5)}{string.Concat(values)}""");
+        Assert.Equal((new DateOnly(2026, 3, 13), new DateOnly(2026, 4, 12), new DateOnly(2026, 4, 15)), (b.PeriodStart, b.PeriodEnd, b.BillDate));
+    }
+
+    [Fact]
     public void Says_so_when_the_numbers_do_not_add_up()
     {
         var b = Fixture();

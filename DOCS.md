@@ -32,7 +32,7 @@ Keep the daily check for a few months and watch **Bill posting delay**: the days
 | `0 9 * * *` | Every day at 9 AM |
 | `0 8,18 12-20 * *` | 8 AM and 6 PM, from the 12th to the 20th |
 
-Outside the schedule the add-on still renews its sign-in once a day. With a narrow schedule, **Amount due** may take until the next check to drop to 0 after you pay. Press **Refresh** to check right away.
+Outside the schedule the add-on still renews its sign-in every 6 hours. Meralco ends a sign-in after 24 hours without a renewal, so you need to sign in again if Home Assistant was off for a day. With a narrow schedule, **Amount due** may take until the next check to drop to 0 after you pay. Press **Refresh** to check right away.
 
 ## Entities
 

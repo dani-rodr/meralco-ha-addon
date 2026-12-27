@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- Renew the sign-in every 6 hours, and retry after 30 minutes when that fails. Meralco ends it after 24 hours, so renewing once a day could be too late.
+- Fix the bill date showing the start of the billing period. The current bill is read again after this update.
+
 ## 0.1.1
 
 - Fix a page that did nothing when you pressed Sign in: it waited for a video decoder test that never finishes on some devices.

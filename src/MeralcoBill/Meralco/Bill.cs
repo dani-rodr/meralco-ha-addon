@@ -34,6 +34,10 @@ public sealed record BillPdf
         {
             problems.Add("some of amount, kWh, due date or charges were not found");
         }
+        if (BillDate is null)
+        {
+            problems.Add("the bill date was not found");
+        }
         if (PeriodCharges is { } total && Charges.Count > 0 && Math.Abs(Charges.Values.Sum() - total) > 0.05m)
         {
             problems.Add("the charges do not add up to the period total");

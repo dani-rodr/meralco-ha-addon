@@ -13,8 +13,8 @@ public sealed class BillPoller(
     Func<byte[], CancellationToken, Task<BillPdf>> readPdf, string statePath, TimeProvider time)
 {
     private static readonly TimeSpan RetryAfterError = TimeSpan.FromMinutes(30);
-    // A schedule can leave weeks between checks; renewing daily keeps the sign-in from going stale meanwhile.
-    private static readonly TimeSpan KeepAlive = TimeSpan.FromHours(24);
+    // Meralco's refresh token lasts 24 hours from each renewal. Renewing well within that leaves time to retry.
+    private static readonly TimeSpan KeepAlive = TimeSpan.FromHours(6);
     private readonly Cronos.CronExpression _schedule = options.Schedule();
     private readonly SemaphoreSlim _wake = new(0, 1);
     private JsonObject _saved = PrivateFile.ReadJson(statePath) ?? [];
@@ -45,16 +45,19 @@ public sealed class BillPoller(
             var ok = await CheckAsync(ct);
             var now = time.GetUtcNow();
             NextCheck = ok ? NextScheduled(now) : now + RetryAfterError;
+            var renewAt = now + KeepAlive;
             while (NextCheck > time.GetUtcNow())
             {
                 var left = NextCheck.Value - time.GetUtcNow();
-                if (await _wake.WaitAsync(left < KeepAlive ? left : KeepAlive, ct))
+                var untilRenewal = renewAt - time.GetUtcNow();
+                var wait = left < untilRenewal ? left : untilRenewal;
+                if (await _wake.WaitAsync(wait > TimeSpan.Zero ? wait : TimeSpan.Zero, ct))
                 {
                     break; // Refresh was pressed, or someone just signed in
                 }
-                if (left > KeepAlive)
+                if (left > untilRenewal)
                 {
-                    await KeepSignedInAsync(ct);
+                    renewAt = time.GetUtcNow() + (await KeepSignedInAsync(ct) ? KeepAlive : RetryAfterError);
                 }
             }
         }
@@ -62,25 +65,35 @@ public sealed class BillPoller(
 
     internal DateTimeOffset NextScheduled(DateTimeOffset now) => _schedule.GetNextOccurrence(now, time.LocalTimeZone) ?? now.AddDays(1);
 
-    private async Task KeepSignedInAsync(CancellationToken ct)
+    /// <summary>Renews the session between checks. Returns false when it failed in a way worth retrying soon.</summary>
+    internal async Task<bool> KeepSignedInAsync(CancellationToken ct)
     {
         if (api.Current is not { CanRenew: true })
         {
-            return;
+            return true;
         }
         try
         {
             await api.RenewAsync(ct);
+            if (State.Count > 0)
+            {
+                State["session_expires"] = Timestamp(Jwt.Expiry(api.Current?.RefreshToken));
+                PrivateFile.WriteJson(statePath, _saved);
+                await PublishAsync(ct);
+            }
+            return true;
         }
         catch (SignInNeededException e)
         {
             Problem = "Sign in to My Meralco to get your bill.";
             Log.Warn($"sign-in needed: {e.Message}");
             await SignInNeededAsync(true, ct);
+            return true;
         }
         catch (Exception e) when (e is HttpRequestException or InvalidDataException or JsonException || (e is OperationCanceledException && !ct.IsCancellationRequested))
         {
-            Log.Warn($"could not renew the session today: {e.Message}");
+            Log.Warn($"could not renew the session, trying again in {RetryAfterError.TotalMinutes:0} minutes: {e.Message}");
+            return false;
         }
     }
 
@@ -134,7 +147,8 @@ public sealed class BillPoller(
 
         var pdfId = Json.Text(_saved["pdf_id"]);
         BillPdf? newBill = null;
-        if (summary.Latest is { } latest && latest.PdfId != pdfId)
+        var reader = Json.Number(_saved["pdf_reader"]);
+        if (summary.Latest is { } latest && (latest.PdfId != pdfId || reader != BillPdfReader.Version))
         {
             try
             {
@@ -146,12 +160,16 @@ public sealed class BillPoller(
                 }
                 Apply(bill, state);
                 charges = new JsonObject(bill.Charges.Select(c => KeyValuePair.Create(c.Key, (JsonNode?)c.Value)));
-                // On the very first run nobody knows when the current bill appeared.
-                newBill = pdfId is null ? null : bill;
-                state["bill_first_seen"] = newBill is null ? null : Timestamp(time.GetUtcNow());
-                state["posting_delay"] = newBill is not null && bill.PeriodEnd is { } read
-                    ? DateOnly.FromDateTime(time.GetLocalNow().DateTime).DayNumber - read.DayNumber : null;
+                if (latest.PdfId != pdfId)
+                {
+                    // On the very first run nobody knows when the current bill appeared.
+                    newBill = pdfId is null ? null : bill;
+                    state["bill_first_seen"] = newBill is null ? null : Timestamp(time.GetUtcNow());
+                    state["posting_delay"] = newBill is not null && bill.PeriodEnd is { } read
+                        ? DateOnly.FromDateTime(time.GetLocalNow().DateTime).DayNumber - read.DayNumber : null;
+                }
                 pdfId = latest.PdfId;
+                reader = BillPdfReader.Version;
             }
             catch (Exception e) when (e is InvalidDataException or HttpRequestException or System.ComponentModel.Win32Exception)
             {
@@ -161,7 +179,7 @@ public sealed class BillPoller(
 
         state["last_update"] = Timestamp(time.GetUtcNow());
         state["session_expires"] = Timestamp(Jwt.Expiry(api.Current?.RefreshToken));
-        _saved = new JsonObject { ["pdf_id"] = pdfId, ["state"] = state, ["charges"] = charges };
+        _saved = new JsonObject { ["pdf_id"] = pdfId, ["pdf_reader"] = reader, ["state"] = state, ["charges"] = charges };
         PrivateFile.WriteJson(statePath, _saved);
         await PublishAsync(ct);
         Log.Info("bill data updated");

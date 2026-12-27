@@ -50,6 +50,7 @@ public class AddonTests
             "/production/bill/list" => """{"result":[{"cxe_can":"1234567890","amount":0,"pdf_list":[{"cxe_sin":"111111111111","sin_pdf":[{"Month":"Apr","Year":2026,"pdf_id":"p1"}]}]}]}""",
             "/production/bill/consumption/111111111111" => """{"result":{"current_consumption":250,"daily_consumption":8.1,"daily_cost":"100.5","monthly_consumption":240}}""",
             "/production/bill/pdf/p1" => $$"""{"result":"{{Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes("%PDF" + new string('x', 200)))}}"}""",
+            "/production/token/renew" => $$"""{"access":"{{Helpers.Token("access", Helpers.Now.AddHours(1), 2)}}","refresh":"{{Helpers.Token("refresh", Helpers.Now.AddDays(40), 2)}}"}""",
             _ => "{}",
         }));
         var store = new SessionStore(Helpers.TempFile("session.json"));
@@ -60,10 +61,12 @@ public class AddonTests
         var pdfs = 0;
         var fixture = BillPdfReader.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "bill-bbox.html")));
         var options = new AddonOptions();
-        var poller = new BillPoller(new MeralcoApi(client, Helpers.Api, store, time), options,
+        var statePath = Helpers.TempFile("state.json");
+        BillPoller Poller() => new(new MeralcoApi(client, Helpers.Api, store, time), options,
             new HaClient(client, new Runtime(".", null, null, false, Helpers.Api, Helpers.Api), options),
             (topic, payload, _) => { published[topic] = payload; return Task.CompletedTask; },
-            (_, _) => { pdfs++; return Task.FromResult(fixture); }, Helpers.TempFile("state.json"), time);
+            (_, _) => { pdfs++; return Task.FromResult(fixture); }, statePath, time);
+        var poller = Poller();
 
         Assert.True(await poller.CheckAsync(ct));
         await poller.CheckAsync(ct);
@@ -75,6 +78,18 @@ public class AddonTests
         Assert.Equal(2000m, (decimal)JsonNode.Parse(published["charges"])!["generation"]!);
         Assert.Equal("OFF", published["sign_in_needed"]);
         Assert.DoesNotContain("1234567890", string.Concat(published.Values));
+
+        // A renewal between checks moves the published expiry.
+        Assert.True(await poller.KeepSignedInAsync(ct));
+        Assert.Equal(Helpers.Now.AddDays(40), DateTimeOffset.Parse((string)JsonNode.Parse(published["state"])!["session_expires"]!));
+
+        // An update to the PDF reader reads the same bill again, without calling it a new one.
+        var saved = JsonNode.Parse(File.ReadAllText(statePath))!;
+        saved.AsObject().Remove("pdf_reader");
+        File.WriteAllText(statePath, saved.ToJsonString());
+        await Poller().CheckAsync(ct);
+        Assert.Equal(2, pdfs);
+        Assert.Null(JsonNode.Parse(published["state"])!["bill_first_seen"]);
     }
 
     [Theory]
