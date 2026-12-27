@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Meralco Bill</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v={version}">
 </head>
 <body>
   <main id="home">
@@ -13,7 +13,7 @@
       <h1>Meralco Bill</h1>
       <button id="refresh" class="quiet">Check now</button>
     </header>
-    <p id="notice" role="status" hidden></p>
+    <p id="notice" role="status">Loading…</p>
     <section id="bill" hidden>
       <p class="label">Amount due</p>
       <p id="amount" class="amount"></p>
@@ -46,6 +46,6 @@
     </div>
     <div id="screen"></div>
   </main>
-  <script type="module" src="app.js"></script>
+  <script src="app.js?v={version}"></script>
 </body>
 </html>

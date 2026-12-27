@@ -24,4 +24,4 @@ It needs the Mosquitto broker and the MQTT integration. See [DOCS.md](DOCS.md) f
 
 Unofficial, and not affiliated with Meralco. It uses the private API behind the My Meralco app, which can change or stop working at any time.
 
-MIT License. Bundles [noVNC](https://novnc.com) (MPL-2.0).
+MIT License. Bundles [noVNC](https://github.com/novnc/noVNC) 1.7.0 (MPL-2.0).

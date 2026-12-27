@@ -1,4 +1,8 @@
-import RFB from './novnc/core/rfb.js';
+// Loaded as a plain script, so the page works even if the screen viewer cannot load.
+const version = new URL(document.currentScript.src).search;
+const report = text => fetch('api/page-error', { method: 'POST', body: String(text).slice(0, 300) }).catch(() => {});
+addEventListener('error', e => report(`${e.message} (${e.filename?.split('/').pop()}:${e.lineno})`));
+addEventListener('unhandledrejection', e => report(e.reason?.message ?? e.reason));
 
 const $ = id => document.getElementById(id);
 const peso = n => n == null ? '–' : new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(n);
@@ -7,7 +11,7 @@ const kwh = n => n == null ? '–' : `${n.toLocaleString('en-PH')} kWh`;
 const active = ['Starting', 'WaitingForUser', 'Finishing'];
 const loginText = { Starting: 'Opening the browser…', WaitingForUser: 'Sign in below', Finishing: 'Signed in. Finishing up, please wait…' };
 
-let rfb = null, timer = null;
+let rfb = null, timer = null, connecting = false, viewer = null, failures = 0;
 
 const post = path => fetch(path, { method: 'POST' });
 
@@ -24,8 +28,8 @@ function show(s) {
   const busy = active.includes(s.login), b = s.state;
   $('home').hidden = busy;
   $('login').hidden = !busy;
-  $('login-status').textContent = loginText[s.login] ?? '';
-  if (s.login === 'WaitingForUser' && !rfb) connect();
+  if (!(s.login === 'WaitingForUser' && failures > 2)) $('login-status').textContent = loginText[s.login] ?? '';
+  if (s.login === 'WaitingForUser' && !rfb && !connecting) connect();
   if (!busy) disconnect();
 
   const notice = s.login === 'Failed' ? s.loginMessage : s.signedIn ? (s.problem ?? (s.login === 'Done' ? s.loginMessage : null)) : (s.loginMessage ?? s.problem);
@@ -55,12 +59,43 @@ function show(s) {
   rows($('charges'), Object.entries(s.charges).map(([k, v]) => [k.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase()), peso(v)]));
 }
 
-function connect() {
+function loadViewer() {
+  return viewer ??= new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'novnc.js' + version;
+    script.onload = () => resolve(noVNC.default);
+    script.onerror = () => { viewer = null; reject(new Error('novnc.js did not load')); };
+    document.head.append(script);
+  });
+}
+
+async function connect() {
+  connecting = true;
+  let RFB;
+  try {
+    RFB = await loadViewer();
+  } catch (e) {
+    failed(e.message);
+    return;
+  } finally {
+    connecting = false;
+  }
   const url = new URL('vnc', document.baseURI);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   rfb = new RFB($('screen'), url.href, { wsProtocols: ['binary'] });
   rfb.scaleViewport = true;
-  rfb.addEventListener('disconnect', () => { rfb = null; });
+  let connected = false;
+  rfb.addEventListener('connect', () => { connected = true; failures = 0; });
+  rfb.addEventListener('disconnect', () => {
+    rfb = null;
+    if (!connected && !$('login').hidden) failed('the screen connection (WebSocket) was refused');
+  });
+}
+
+function failed(why) {
+  failures++;
+  if (failures === 3) report(why);
+  if (failures > 2) $('login-status').textContent = `The browser is open, but its picture cannot reach this device: ${why}. Try another network or the Home Assistant app.`;
 }
 
 function disconnect() {
@@ -76,7 +111,8 @@ async function poll() {
     const s = await (await fetch('api/status', { cache: 'no-store' })).json();
     show(s);
     if (active.includes(s.login)) wait = 1000;
-  } catch {
+  } catch (e) {
+    report(`status: ${e.message}`);
     $('notice').textContent = 'The add-on is not answering. It may be restarting.';
     $('notice').hidden = false;
   }
@@ -85,11 +121,19 @@ async function poll() {
 
 async function press(button, path) {
   button.disabled = true;
-  try { await post(path); } finally { button.disabled = false; }
+  try {
+    const r = await post(path);
+    if (!r.ok) report(`${path}: HTTP ${r.status}`);
+  } finally { button.disabled = false; }
   poll();
 }
 
-$('start').onclick = e => press(e.target, 'api/login/start');
+$('start').onclick = e => {
+  $('notice').textContent = 'Opening the browser…';
+  $('notice').hidden = false;
+  failures = 0;
+  press(e.target, 'api/login/start');
+};
 $('stop').onclick = e => press(e.target, 'api/login/stop');
 $('refresh').onclick = e => press(e.target, 'api/refresh');
 $('signout').onclick = e => press(e.target, 'api/signout');

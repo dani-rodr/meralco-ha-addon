@@ -40,7 +40,14 @@ public static class WebUi
             });
         }
         app.UseWebSockets();
-        app.UseDefaultFiles();
+        // The version in each address makes proxies and phones fetch new files after an update.
+        var version = typeof(WebUi).Assembly.GetName().Version!.ToString(3);
+        var index = File.ReadAllText(Path.Combine(builder.Environment.WebRootPath, "index.html")).Replace("{version}", version, StringComparison.Ordinal);
+        app.MapGet("/", (HttpContext ctx) =>
+        {
+            ctx.Response.Headers.CacheControl = "no-store";
+            return Results.Text(index, "text/html");
+        });
         app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache" });
 
         app.MapGet("/api/status", () => Results.Text(new JsonObject
@@ -58,6 +65,14 @@ public static class WebUi
         app.MapPost("/api/login/stop", async () => { await login.StopAsync(); return Results.NoContent(); });
         app.MapPost("/api/refresh", () => { poller.RefreshNow(); return Results.NoContent(); });
         app.MapPost("/api/signout", async (CancellationToken ct) => { await api.SignOutAsync(ct); poller.RefreshNow(); return Results.NoContent(); });
+        app.MapPost("/api/page-error", async (HttpRequest request, CancellationToken ct) =>
+        {
+            var buffer = new byte[300];
+            var n = await request.Body.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, ct);
+            var text = System.Text.Encoding.UTF8.GetString(buffer, 0, n);
+            Log.Warn($"page: {new string([.. text.Where(c => !char.IsControl(c))])}");
+            return Results.NoContent();
+        });
         app.Map("/vnc", VncAsync);
         return app;
     }
