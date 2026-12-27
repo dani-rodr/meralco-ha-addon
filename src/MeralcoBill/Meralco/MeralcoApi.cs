@@ -142,6 +142,7 @@ public sealed partial class MeralcoApi(HttpClient http, Uri apiBase, SessionStor
         {
             throw new SignInNeededException("the My Meralco session expired and there is no way to renew it");
         }
+        Log.Debug($"renewing through {PrivateRegex().Replace(s.RenewUrl!.AbsolutePath, "***")}");
         var (status, body) = await SendAsync(s.RenewUrl!, s.RefreshToken!, ct);
         if (status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.UnprocessableEntity)
         {
@@ -155,7 +156,7 @@ public sealed partial class MeralcoApi(HttpClient http, Uri apiBase, SessionStor
         var (access, refresh) = TokenFinder.Find(body);
         if (access is null)
         {
-            throw new InvalidDataException($"no access token in the renewal answer: {Json.Shape(body)}");
+            throw new InvalidDataException($"no access token in the renewal answer (HTTP {(int)status}, {Reason(body) ?? "no reason given"}): {Json.Shape(body)}");
         }
         var renewed = s with { AccessToken = access, RefreshToken = refresh ?? s.RefreshToken };
         store.Save(renewed); // before use: a rotated refresh token would otherwise be lost in a crash
