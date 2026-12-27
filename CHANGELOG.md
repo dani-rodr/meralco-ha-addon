@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.6
+
+- Renew the sign-in before its short-lived access token runs out (about every 11 minutes) instead of every 6 hours. Meralco was revoking the session in between.
+- Log whether a renewal brought a new refresh token.
+
 ## 0.1.5
 
 - Log Meralco's reason when it refuses to renew the sign-in, without account details.

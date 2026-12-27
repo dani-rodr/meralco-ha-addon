@@ -13,8 +13,11 @@ public sealed class BillPoller(
     Func<byte[], CancellationToken, Task<BillPdf>> readPdf, string statePath, TimeProvider time, MeterTracker? meter = null)
 {
     private static readonly TimeSpan RetryAfterError = TimeSpan.FromMinutes(30);
-    // Meralco's refresh token lasts 24 hours from each renewal. Renewing well within that leaves time to retry.
-    private static readonly TimeSpan KeepAlive = TimeSpan.FromHours(6);
+    // Meralco revokes a session that is left alone after its short access token ran out, although the refresh token
+    // itself is good for 24 hours. So renew while the access token still works, like an open app does.
+    private static readonly TimeSpan RenewBeforeExpiry = TimeSpan.FromMinutes(4);
+    private static readonly TimeSpan RetryRenewal = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan RetryRefused = TimeSpan.FromHours(6);
     private static readonly TimeSpan MeterRound = TimeSpan.FromMinutes(5);
     private readonly Cronos.CronExpression _schedule = options.Schedule();
     private readonly SemaphoreSlim _wake = new(0, 1);
@@ -48,23 +51,36 @@ public sealed class BillPoller(
             scheduled |= ok; // the next check is a scheduled one, or a retry of this one
             var now = time.GetUtcNow();
             NextCheck = ok ? NextScheduled(now) : now + RetryAfterError;
-            var renewAt = now + KeepAlive;
+            var renewAt = NextRenewal(now);
             await TrackMeterAsync(ct);
             while (NextCheck > time.GetUtcNow())
             {
                 var left = NextCheck.Value - time.GetUtcNow();
-                if (await _wake.WaitAsync(left < MeterRound ? left : MeterRound, ct))
+                var wait = new[] { left, renewAt - time.GetUtcNow(), MeterRound }.Min();
+                if (await _wake.WaitAsync(wait > TimeSpan.Zero ? wait : TimeSpan.Zero, ct))
                 {
                     scheduled = false;
                     break; // Refresh was pressed, or someone just signed in
                 }
                 if (time.GetUtcNow() >= renewAt && NextCheck > time.GetUtcNow())
                 {
-                    renewAt = time.GetUtcNow() + (await KeepSignedInAsync(ct) ? KeepAlive : RetryAfterError);
+                    var renewed = await KeepSignedInAsync(ct);
+                    renewAt = NextRenewal(time.GetUtcNow(), renewed);
                 }
                 await TrackMeterAsync(ct);
             }
         }
+    }
+
+    internal DateTimeOffset NextRenewal(DateTimeOffset now, bool lastWorked = true)
+    {
+        // An expired token here means there is no session, or Meralco refused it.
+        if (Jwt.Expiry(api.Current?.AccessToken) is not { } expires || expires <= now)
+        {
+            return now + (lastWorked ? RetryRefused : RetryAfterError);
+        }
+        var early = expires - RenewBeforeExpiry;
+        return lastWorked && early > now ? early : now + RetryRenewal;
     }
 
     private Task TrackMeterAsync(CancellationToken ct) => meter?.TickAsync(State, ct) ?? Task.CompletedTask;
@@ -98,7 +114,7 @@ public sealed class BillPoller(
         }
         catch (Exception e) when (e is HttpRequestException or InvalidDataException or JsonException || (e is OperationCanceledException && !ct.IsCancellationRequested))
         {
-            Log.Warn($"could not renew the session, trying again in {RetryAfterError.TotalMinutes:0} minutes: {e.Message}");
+            Log.Warn($"could not renew the session, trying again soon: {e.Message}");
             return false;
         }
     }

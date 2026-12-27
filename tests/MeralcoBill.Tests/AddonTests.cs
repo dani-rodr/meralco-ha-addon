@@ -109,6 +109,24 @@ public class AddonTests
         Assert.Equal(DateTimeOffset.Parse(next), poller.NextScheduled(time.GetUtcNow()));
     }
 
+    [Theory]
+    [InlineData(15, true, 11)] // before the access token runs out
+    [InlineData(15, false, 1)] // failed, but there is still time
+    [InlineData(3, true, 1)] // a restart just before it runs out
+    [InlineData(-1, false, 30)] // Meralco cannot be reached
+    [InlineData(-1, true, 360)] // refused: only a sign-in helps
+    public void Renews_while_the_access_token_still_works(int validFor, bool lastWorked, int next)
+    {
+        var time = new FakeTimeProvider(Helpers.Now);
+        var store = new SessionStore(Helpers.TempFile("s.json"));
+        store.Save(Helpers.Session(Helpers.Now.AddMinutes(validFor)));
+        var (client, options) = (new HttpClient(), new AddonOptions());
+        var poller = new BillPoller(new MeralcoApi(client, Helpers.Api, store, time), options,
+            new HaClient(client, new Runtime(".", null, null, false, Helpers.Api, Helpers.Api), options),
+            (_, _, _) => Task.CompletedTask, (_, _) => Task.FromResult(new BillPdf()), Helpers.TempFile("state.json"), time);
+        Assert.Equal(Helpers.Now.AddMinutes(next), poller.NextRenewal(Helpers.Now, lastWorked));
+    }
+
     [Fact]
     public void New_bill_message_is_readable() => Assert.Equal(
         "₱900.50 due Apr 26. 250 kWh at ₱12.50/kWh. ₱2,000.00 in credits was taken off.",

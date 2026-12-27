@@ -161,7 +161,9 @@ public sealed partial class MeralcoApi(HttpClient http, Uri apiBase, SessionStor
         store.Save(renewed); // before use: a rotated refresh token would otherwise be lost in a crash
         _session = renewed;
         _renewedAt = time.GetUtcNow();
-        Log.Info($"session renewed{(refresh is null ? "" : " (new refresh token)")}, access valid until {Local(Jwt.Expiry(access))}, sign-in valid until {Local(Jwt.Expiry(renewed.RefreshToken))}");
+        var token = refresh is null ? "no refresh token in the answer" : refresh == s.RefreshToken ? "same refresh token" : "new refresh token";
+        Log.Debug($"renewal answer: {Json.Shape(body)}");
+        Log.Info($"session renewed ({token}), access valid until {Local(Jwt.Expiry(access))}, sign-in valid until {Local(Jwt.Expiry(renewed.RefreshToken))}");
     }
 
     private async Task<(HttpStatusCode, JsonNode?)> SendAsync(Uri url, string bearer, CancellationToken ct)
