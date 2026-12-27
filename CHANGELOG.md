@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4
+
+- Track your own meter estimate: take a reading at noon on the meter reading day, then correct the last reading and the offset when the bill arrives.
+- Tune the watts assumed for unmeasured devices from the last two or three bills.
+- On by default (`track_meter`), and skipped if the helpers do not exist.
+
 ## 0.1.3
 
 - Remind you once a day, at the scheduled check, while a bill is unpaid. Turn it off with `notify_unpaid`.

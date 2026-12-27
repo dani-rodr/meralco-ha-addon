@@ -12,7 +12,7 @@ namespace MeralcoBill.Meralco;
 public static partial class BillPdfReader
 {
     /// <summary>Raise this when the reader changes, so the current bill is read again after an update.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
     internal sealed record Word(string Text, double X0, double Y0, double X1, double Y1)
     {

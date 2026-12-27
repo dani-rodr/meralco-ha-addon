@@ -18,6 +18,7 @@ User-facing docs are `README.md` and `DOCS.md`.
 - `Login/SessionCapture` learns the tokens, device id, headers and **renewal URL** from the app's own traffic. The URL is not hardcoded:
   after sign-in the browser is reloaded once and one bill request gets a local "token expired" answer, so the app shows how it renews.
 - `Meralco/MeralcoApi` makes the plain HTTP calls and renews. `Meralco/BillPdfReader` finds values by their position next to printed labels.
+- `HomeAssistant/MeterTracker` keeps the owner's own meter helpers right. It takes energy at noon from long-term statistics, so late runs give the same answer.
 - `Polling/BillPoller` runs the schedule and publishes through `Mqtt/MqttPublisher`.
 
 ## Rules

@@ -22,6 +22,12 @@ When the sign-in stops working, you get a **Meralco needs login** notification a
 | `notify_service` | empty | Phone to notify, for example `notify.mobile_app_my_phone` |
 | `notify_new_bill` | `true` | Notify when a new bill arrives (needs `notify_service`) |
 | `notify_unpaid` | `true` | Remind you once a day, at the scheduled check, while there is an amount due (needs `notify_service`) |
+| `track_meter` | `true` | Keep your own meter estimate correct (see below). Skipped if the helpers do not exist |
+| `energy_entity` | `sensor.energy_total` | Your own energy total in kWh, with long-term statistics |
+| `offset_entity` | `input_number.energy_offset` | Helper added to that total to match the physical meter |
+| `last_reading_entity` | `input_number.last_month_reading` | Helper with the reading on the last reading day |
+| `unmeasured_watts_entity` | `input_number.wattage_unaccounted` | Helper with the watts assumed for everything without a sensor |
+| `unmeasured_energy_entity` | `sensor.energy_miscellaneous` | kWh sensor that adds up those watts; part of the energy total |
 | `log_level` | `info` | `debug` also logs the shape of Meralco's answers, never the values |
 
 ### Choosing a schedule
@@ -34,6 +40,19 @@ Keep the daily check for a few months and watch **Bill posting delay**: the days
 | `0 8,18 12-20 * *` | 8 AM and 6 PM, from the 12th to the 20th |
 
 Outside the schedule the add-on still renews its sign-in every 6 hours. Meralco ends a sign-in after 24 hours without a renewal, so you need to sign in again if Home Assistant was off for a day. With a narrow schedule, **Amount due** may take until the next check to drop to 0 after you pay. Unpaid reminders also follow the schedule, so keep it covering the days up to your due date. Press **Refresh** to check right away.
+
+### Meter estimate
+
+For homes that estimate the Meralco meter from their own sensors: energy total + offset = meter reading.
+
+**On the meter reading day**, the add-on sets the last reading helper to your estimate at noon. It reads the value from Home Assistant's statistics, so it is still right if the add-on was off at noon. If the bill is late, it continues monthly from the last known reading day.
+
+**When the bill arrives**, it:
+
+1. Sets the last reading helper to Meralco's real reading.
+2. Sets the offset so the estimate matches that reading. It leaves the offset alone if you changed it after the reading day, or if the change would be over 50 kWh.
+3. Sets the unmeasured watts so your sensors add up to what Meralco billed, averaged over the last two or three bills. One bill alone is not enough: the hour the meter was read can shift it by several kWh. Changes under 2 W are skipped, and so are changes over 100 W, which point to a sensor problem.
+4. Notifies you of what changed (needs `notify_service`).
 
 ## Entities
 

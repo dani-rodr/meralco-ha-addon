@@ -10,11 +10,12 @@ namespace MeralcoBill.Polling;
 /// <summary>Checks My Meralco on a schedule (or on request), and publishes what it finds.</summary>
 public sealed class BillPoller(
     MeralcoApi api, AddonOptions options, HaClient ha, Func<string, string, CancellationToken, Task> publish,
-    Func<byte[], CancellationToken, Task<BillPdf>> readPdf, string statePath, TimeProvider time)
+    Func<byte[], CancellationToken, Task<BillPdf>> readPdf, string statePath, TimeProvider time, MeterTracker? meter = null)
 {
     private static readonly TimeSpan RetryAfterError = TimeSpan.FromMinutes(30);
     // Meralco's refresh token lasts 24 hours from each renewal. Renewing well within that leaves time to retry.
     private static readonly TimeSpan KeepAlive = TimeSpan.FromHours(6);
+    private static readonly TimeSpan MeterRound = TimeSpan.FromMinutes(5);
     private readonly Cronos.CronExpression _schedule = options.Schedule();
     private readonly SemaphoreSlim _wake = new(0, 1);
     private JsonObject _saved = PrivateFile.ReadJson(statePath) ?? [];
@@ -48,23 +49,25 @@ public sealed class BillPoller(
             var now = time.GetUtcNow();
             NextCheck = ok ? NextScheduled(now) : now + RetryAfterError;
             var renewAt = now + KeepAlive;
+            await TrackMeterAsync(ct);
             while (NextCheck > time.GetUtcNow())
             {
                 var left = NextCheck.Value - time.GetUtcNow();
-                var untilRenewal = renewAt - time.GetUtcNow();
-                var wait = left < untilRenewal ? left : untilRenewal;
-                if (await _wake.WaitAsync(wait > TimeSpan.Zero ? wait : TimeSpan.Zero, ct))
+                if (await _wake.WaitAsync(left < MeterRound ? left : MeterRound, ct))
                 {
                     scheduled = false;
                     break; // Refresh was pressed, or someone just signed in
                 }
-                if (left > untilRenewal)
+                if (time.GetUtcNow() >= renewAt && NextCheck > time.GetUtcNow())
                 {
                     renewAt = time.GetUtcNow() + (await KeepSignedInAsync(ct) ? KeepAlive : RetryAfterError);
                 }
+                await TrackMeterAsync(ct);
             }
         }
     }
+
+    private Task TrackMeterAsync(CancellationToken ct) => meter?.TickAsync(State, ct) ?? Task.CompletedTask;
 
     internal DateTimeOffset NextScheduled(DateTimeOffset now) => _schedule.GetNextOccurrence(now, time.LocalTimeZone) ?? now.AddDays(1);
 
@@ -246,6 +249,7 @@ public sealed class BillPoller(
         state["consumption"] = b.ConsumptionKwh;
         state["rate"] = b.RatePerKwh;
         state["meter_reading"] = b.CurrentReading;
+        state["previous_reading"] = b.PreviousReading;
         state["bill_date"] = Iso(b.BillDate);
         state["period_start"] = Iso(b.PeriodStart);
         state["period_end"] = Iso(b.PeriodEnd);

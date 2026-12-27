@@ -17,6 +17,24 @@ configuration:
   notify_unpaid:
     name: Remind me while unpaid
     description: Send a reminder with each day's scheduled check while there is an amount due (needs a notify service).
+  track_meter:
+    name: Track my meter estimate
+    description: Take a reading at noon on each meter reading day, then correct your own meter helpers when the bill arrives. Skipped if the helpers below do not exist.
+  energy_entity:
+    name: Energy total
+    description: Your own total energy sensor in kWh. It needs long-term statistics.
+  offset_entity:
+    name: Meter offset helper
+    description: Number helper added to the energy total to match the physical meter.
+  last_reading_entity:
+    name: Last reading helper
+    description: Number helper with the meter reading at the last reading day.
+  unmeasured_watts_entity:
+    name: Unmeasured power helper
+    description: Number helper with the watts you assume for everything without a sensor.
+  unmeasured_energy_entity:
+    name: Unmeasured energy
+    description: The kWh sensor that adds up those assumed watts. It must be part of the energy total.
   log_level:
     name: Log level
     description: Use debug to log the shape of Meralco's answers. Values are never logged.

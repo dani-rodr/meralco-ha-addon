@@ -64,7 +64,8 @@ var api = new MeralcoApi(http, runtime.ApiBase, new SessionStore(Path.Combine(ru
 
 BillPoller? poller = null;
 using var mqtt = new MqttPublisher(ha.MqttBrokerAsync, options.MqttTopicPrefix, version, () => poller?.RefreshNow());
-poller = new BillPoller(api, options, ha, mqtt.SetAsync, BillPdfReader.ReadAsync, Path.Combine(runtime.DataDir, "state.json"), TimeProvider.System);
+poller = new BillPoller(api, options, ha, mqtt.SetAsync, BillPdfReader.ReadAsync, Path.Combine(runtime.DataDir, "state.json"), TimeProvider.System,
+    new MeterTracker(ha, options, Path.Combine(runtime.DataDir, "meter.json"), TimeProvider.System));
 
 var login = new LoginBrowser(runtime, async (session, c) =>
 {

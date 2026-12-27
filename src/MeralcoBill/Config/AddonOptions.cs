@@ -15,10 +15,17 @@ public sealed record AddonOptions
     public string NotifyService { get; init; } = "";
     public bool NotifyNewBill { get; init; } = true;
     public bool NotifyUnpaid { get; init; } = true;
+    public bool TrackMeter { get; init; } = true;
+    public string EnergyEntity { get; init; } = "sensor.energy_total";
+    public string OffsetEntity { get; init; } = "input_number.energy_offset";
+    public string LastReadingEntity { get; init; } = "input_number.last_month_reading";
+    public string UnmeasuredWattsEntity { get; init; } = "input_number.wattage_unaccounted";
+    public string UnmeasuredEnergyEntity { get; init; } = "sensor.energy_miscellaneous";
     public string LogLevel { get; init; } = "info";
 
     public static readonly string[] Keys =
-        ["check_schedule", "service_id", "mqtt_topic_prefix", "notify_service", "notify_new_bill", "notify_unpaid", "log_level"];
+        ["check_schedule", "service_id", "mqtt_topic_prefix", "notify_service", "notify_new_bill", "notify_unpaid", "track_meter",
+         "energy_entity", "offset_entity", "last_reading_entity", "unmeasured_watts_entity", "unmeasured_energy_entity", "log_level"];
 
     public static AddonOptions Load(string path = "/data/options.json", Func<string, string?>? env = null)
     {
@@ -40,6 +47,12 @@ public sealed record AddonOptions
             NotifyService = Str("notify_service", d.NotifyService).Replace("notify.", "", StringComparison.Ordinal),
             NotifyNewBill = Flag("notify_new_bill", d.NotifyNewBill),
             NotifyUnpaid = Flag("notify_unpaid", d.NotifyUnpaid),
+            TrackMeter = Flag("track_meter", d.TrackMeter),
+            EnergyEntity = Str("energy_entity", d.EnergyEntity),
+            OffsetEntity = Str("offset_entity", d.OffsetEntity),
+            LastReadingEntity = Str("last_reading_entity", d.LastReadingEntity),
+            UnmeasuredWattsEntity = Str("unmeasured_watts_entity", d.UnmeasuredWattsEntity),
+            UnmeasuredEnergyEntity = Str("unmeasured_energy_entity", d.UnmeasuredEnergyEntity),
             LogLevel = Str("log_level", d.LogLevel),
         };
     }
