@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MeralcoBill/MeralcoBill.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MeralcoBill.Tests/MeralcoBill.Tests.csproj" />
+  </Folder>
+</Solution>

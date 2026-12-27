@@ -1,0 +1,202 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Net;
+using System.Text.RegularExpressions;
+
+namespace MeralcoBill.Meralco;
+
+/// <summary>
+/// Reads a Meralco bill with poppler's `pdftotext -bbox`, which gives each word's position. Values are then found
+/// next to or below their printed label, so the two-column layout does not matter.
+/// </summary>
+public static partial class BillPdfReader
+{
+    internal sealed record Word(string Text, double X0, double Y0, double X1, double Y1)
+    {
+        public double Height => Y1 - Y0;
+        public double MidY => (Y0 + Y1) / 2;
+    }
+
+    private static readonly (string Key, string Label)[] ChargeLabels =
+    [
+        ("generation", "Generation"), ("transmission", "Transmission"), ("system_loss", "System Loss"),
+        ("distribution", "Distribution (Meralco)"), ("senior_citizen", "Senior Citizen"),
+        ("government_taxes", "Government Taxes"), ("universal_charges", "Universal Charges"),
+        ("fit_all", "FIT-All (Renewable)"), ("gea_all", "GEA-All (Renewable)"), ("lifeline", "Lifeline"),
+        ("subsidies", "Subsidies"), ("other_charges", "Other Charges"), ("applied_credits", "Applied Credits"),
+    ];
+
+    public static async Task<BillPdf> ReadAsync(byte[] pdf, CancellationToken ct)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"meralco-{Guid.NewGuid():N}.pdf");
+        try
+        {
+            await File.WriteAllBytesAsync(path, pdf, ct);
+            using var p = Process.Start(new ProcessStartInfo("pdftotext", ["-bbox", "-l", "2", path, "-"])
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            })!;
+            var error = p.StandardError.ReadToEndAsync(ct);
+            var html = await p.StandardOutput.ReadToEndAsync(ct);
+            await p.WaitForExitAsync(ct);
+            await error;
+            return p.ExitCode == 0 ? Parse(html) : throw new InvalidDataException($"pdftotext failed with exit code {p.ExitCode}");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    internal static BillPdf Parse(string bboxHtml)
+    {
+        var words = Words(bboxHtml);
+        var lines = Lines(words);
+
+        DateOnly? Date(string label) => Below(lines, label).Select(t => DateRegex().Match(t)).Where(m => m.Success).Select(m => Dates.Parse(m.Value)).FirstOrDefault(d => d is not null);
+        decimal? Number(string label) => Below(lines, label).Select(FirstNumber).FirstOrDefault(n => n is not null);
+
+        var period = Below(lines, "Billing Period").Select(t => PeriodRegex().Match(t)).FirstOrDefault(m => m.Success);
+        var charges = new Dictionary<string, decimal>();
+        foreach (var (key, label) in ChargeLabels)
+        {
+            // The summary comes first; later pages repeat some labels in the detailed computation.
+            if (Beside(lines, label).Select(Amount).FirstOrDefault(a => a is not null) is { } amount)
+            {
+                charges[key] = key == "applied_credits" ? -Math.Abs(amount) : amount;
+            }
+        }
+        return new BillPdf
+        {
+            PeriodStart = Dates.Parse(period?.Groups[1].Value),
+            PeriodEnd = Dates.Parse(period?.Groups[2].Value),
+            BillDate = Date("Bill Date"),
+            DueDate = Date("Due Date"),
+            NextReadingDate = Date("Date of Next Meter Reading"),
+            CurrentReading = Number("Current Reading"),
+            PreviousReading = Number("Previous Reading"),
+            ConsumptionKwh = Number("Actual Consumption"),
+            RatePerKwh = Number("Your rate this month"),
+            AmountToPay = Beside(lines, "Total Amount Due").Select(Amount).FirstOrDefault(a => a is not null),
+            PeriodCharges = Beside(lines, "Charges for this billing period").Select(Amount).FirstOrDefault(a => a is not null),
+            Charges = charges,
+        };
+    }
+
+    private static List<Word> Words(string html)
+    {
+        var words = new List<Word>();
+        double offset = 0, pageHeight = 0;
+        foreach (Match m in TagRegex().Matches(html))
+        {
+            if (m.Groups["page"].Success)
+            {
+                offset += pageHeight;
+                pageHeight = Num(m.Groups["page"].Value) + 100;
+                continue;
+            }
+            var text = WebUtility.HtmlDecode(m.Groups["t"].Value).Trim();
+            if (text.Length > 0)
+            {
+                words.Add(new Word(text, Num(m.Groups["x0"].Value), Num(m.Groups["y0"].Value) + offset, Num(m.Groups["x1"].Value), Num(m.Groups["y1"].Value) + offset));
+            }
+        }
+        return words;
+
+        static double Num(string s) => double.Parse(s, CultureInfo.InvariantCulture);
+    }
+
+    private static List<List<Word>> Lines(List<Word> words)
+    {
+        var lines = new List<List<Word>>();
+        foreach (var w in words.OrderBy(w => w.MidY))
+        {
+            if (lines.LastOrDefault() is { } line && Math.Abs(line[0].MidY - w.MidY) < Math.Min(line[0].Height, w.Height) * 0.4)
+            {
+                line.Add(w);
+            }
+            else
+            {
+                lines.Add([w]);
+            }
+        }
+        lines.ForEach(l => l.Sort((a, b) => a.X0.CompareTo(b.X0)));
+        return lines;
+    }
+
+    /// <summary>Text runs just below each occurrence of the label that overlap it horizontally, nearest first.</summary>
+    private static IEnumerable<string> Below(List<List<Word>> lines, string label)
+    {
+        foreach (var (i, start, count) in Find(lines, label))
+        {
+            var (x0, x1, y1, h) = (lines[i][start].X0, lines[i][start + count - 1].X1, lines[i][start].Y1, lines[i][start].Height);
+            foreach (var line in lines.Skip(i + 1).TakeWhile(l => l[0].Y0 < y1 + (h * 3)))
+            {
+                foreach (var run in Runs(line).Where(r => r[0].X0 < x1 && r[^1].X1 > x0))
+                {
+                    yield return Join(run);
+                }
+            }
+        }
+    }
+
+    /// <summary>What follows each occurrence of the label on the same line.</summary>
+    private static IEnumerable<string> Beside(List<List<Word>> lines, string label) =>
+        Find(lines, label).Select(f => Join(lines[f.Line].Skip(f.Start + f.Count)));
+
+    private static IEnumerable<(int Line, int Start, int Count)> Find(List<List<Word>> lines, string label)
+    {
+        var wanted = label.Split(' ');
+        for (var i = 0; i < lines.Count; i++)
+        {
+            for (var s = 0; s + wanted.Length <= lines[i].Count; s++)
+            {
+                if (wanted.Select((w, k) => string.Equals(w, lines[i][s + k].Text.TrimEnd(':'), StringComparison.OrdinalIgnoreCase)).All(x => x))
+                {
+                    yield return (i, s, wanted.Length);
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<List<Word>> Runs(List<Word> line)
+    {
+        var run = new List<Word>();
+        foreach (var w in line)
+        {
+            if (run.Count > 0 && w.X0 - run[^1].X1 > Math.Max(w.Height, run[^1].Height) * 0.8)
+            {
+                yield return run;
+                run = [];
+            }
+            run.Add(w);
+        }
+        yield return run;
+    }
+
+    private static string Join(IEnumerable<Word> words) => string.Join(' ', words.Select(w => w.Text));
+
+    /// <summary>A peso amount with centavos; the last one on the line.</summary>
+    internal static decimal? Amount(string text) => AmountRegex().Matches(text) is { Count: > 0 } m ? ToDecimal(m[^1]) : null;
+
+    private static decimal? FirstNumber(string text) => NumberRegex().Match(text) is { Success: true } m ? ToDecimal(m) : null;
+
+    private static decimal ToDecimal(Match m) =>
+        decimal.Parse(m.Value.Replace(",", "").Replace(" ", ""), NumberStyles.Number, CultureInfo.InvariantCulture);
+
+    [GeneratedRegex("""<page[^>]*height="(?<page>[\d.]+)"|<word xMin="(?<x0>[\d.-]+)" yMin="(?<y0>[\d.-]+)" xMax="(?<x1>[\d.-]+)" yMax="(?<y1>[\d.-]+)">(?<t>[^<]*)</word>""")]
+    private static partial Regex TagRegex();
+
+    [GeneratedRegex(@"\d{1,2} [A-Za-z]{3} \d{4}")]
+    private static partial Regex DateRegex();
+
+    [GeneratedRegex(@"(\d{1,2} [A-Za-z]{3} \d{4}) (?:to|-) (\d{1,2} [A-Za-z]{3} \d{4})")]
+    private static partial Regex PeriodRegex();
+
+    [GeneratedRegex(@"-? ?\d[\d,]*\.\d{2}(?!\d)")]
+    private static partial Regex AmountRegex();
+
+    [GeneratedRegex(@"\d[\d,]*(?:\.\d+)?")]
+    private static partial Regex NumberRegex();
+}

@@ -1,0 +1,31 @@
+name: Meralco Bill
+version: "0.1.0"
+slug: meralco-bill
+description: Reads your own My Meralco bill (amount due, due date, kWh, rate, charges) and publishes it over MQTT.
+url: "https://github.com/dani-rodr/meralco-ha-addon"
+arch:
+  - amd64
+  - aarch64
+init: false
+startup: application
+homeassistant_api: true
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:transmission-tower
+panel_title: Meralco Bill
+services:
+  - mqtt:want
+options:
+  check_schedule: "0 9 * * *"
+  service_id: ""
+  mqtt_topic_prefix: meralco_bill
+  notify_service: ""
+  notify_new_bill: true
+  log_level: info
+schema:
+  check_schedule: str
+  service_id: str
+  mqtt_topic_prefix: str
+  notify_service: str
+  notify_new_bill: bool
+  log_level: list(debug|info|warning|error)

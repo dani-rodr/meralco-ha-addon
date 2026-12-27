@@ -1,0 +1,4 @@
+#!/usr/bin/with-contenv bashio
+bashio::log.info "Starting Meralco Bill..."
+cd /app
+exec /app/MeralcoBill run

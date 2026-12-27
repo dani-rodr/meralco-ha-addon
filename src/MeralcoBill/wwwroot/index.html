@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Meralco Bill</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="home">
+    <header>
+      <h1>Meralco Bill</h1>
+      <button id="refresh" class="quiet">Check now</button>
+    </header>
+    <p id="notice" role="status" hidden></p>
+    <section id="bill" hidden>
+      <p class="label">Amount due</p>
+      <p id="amount" class="amount"></p>
+      <p id="due" class="sub"></p>
+      <dl id="facts"></dl>
+      <details><summary>Charges</summary><dl id="charges"></dl></details>
+    </section>
+    <section id="signin">
+      <h2 id="signin-title">Sign in to My Meralco</h2>
+      <p>A browser opens here. Sign in the way you normally do, with Google or your email, and type the OTP yourself. It closes by itself when you are in.</p>
+      <button id="start">Sign in</button>
+      <button id="signout" class="quiet" hidden>Forget this sign-in</button>
+    </section>
+  </main>
+
+  <main id="login" hidden>
+    <header>
+      <p id="login-status" role="status"></p>
+      <button id="stop" class="quiet">Close</button>
+    </header>
+    <form id="typing">
+      <input id="text" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Tap a field, type here" aria-label="Text to type into the browser">
+      <button type="submit">Type</button>
+      <button type="button" id="show" class="quiet" aria-pressed="false">Show</button>
+    </form>
+    <div class="keys">
+      <button type="button" class="quiet" data-key="0xff09">Tab</button>
+      <button type="button" class="quiet" data-key="0xff0d">Enter</button>
+      <button type="button" class="quiet" data-key="0xff08">Delete</button>
+    </div>
+    <div id="screen"></div>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

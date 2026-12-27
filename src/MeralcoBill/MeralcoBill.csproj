@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>MeralcoBill</AssemblyName>
+    <RootNamespace>MeralcoBill</RootNamespace>
+    <DebugType>none</DebugType>
+    <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Cronos" Version="0.11.1" />
+    <PackageReference Include="MQTTnet" Version="5.2.0.1603" />
+    <InternalsVisibleTo Include="MeralcoBill.Tests" />
+    <Content Update="wwwroot/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,29 @@
+name: test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - run: mise run build
+      - run: mise run test
+      - name: Check the s6 run script
+        run: bash -n rootfs/etc/services.d/meralco_bill/run
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: unit
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build add-on image (amd64)
+        run: docker build --build-arg BUILD_ARCH=amd64 -t meralco-bill:test .
+      - name: Binary and login tools are there
+        run: |
+          docker run --rm --entrypoint /app/MeralcoBill meralco-bill:test help
+          docker run --rm --entrypoint /app/MeralcoBill meralco-bill:test check-login-browser

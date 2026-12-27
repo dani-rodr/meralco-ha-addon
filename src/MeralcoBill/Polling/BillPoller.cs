@@ -1,0 +1,240 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using MeralcoBill.Config;
+using MeralcoBill.HomeAssistant;
+using MeralcoBill.Meralco;
+using MeralcoBill.Shared;
+
+namespace MeralcoBill.Polling;
+
+/// <summary>Checks My Meralco on a schedule (or on request), and publishes what it finds.</summary>
+public sealed class BillPoller(
+    MeralcoApi api, AddonOptions options, HaClient ha, Func<string, string, CancellationToken, Task> publish,
+    Func<byte[], CancellationToken, Task<BillPdf>> readPdf, string statePath, TimeProvider time)
+{
+    private static readonly TimeSpan RetryAfterError = TimeSpan.FromMinutes(30);
+    // A schedule can leave weeks between checks; renewing daily keeps the sign-in from going stale meanwhile.
+    private static readonly TimeSpan KeepAlive = TimeSpan.FromHours(24);
+    private readonly Cronos.CronExpression _schedule = options.Schedule();
+    private readonly SemaphoreSlim _wake = new(0, 1);
+    private JsonObject _saved = PrivateFile.ReadJson(statePath) ?? [];
+    private bool? _signInNeeded;
+
+    /// <summary>The values last published, for the add-on page.</summary>
+    public JsonObject State => _saved["state"] as JsonObject ?? [];
+    public JsonObject Charges => _saved["charges"] as JsonObject ?? [];
+    public string? Problem { get; private set; }
+    public DateTimeOffset? NextCheck { get; private set; }
+
+    public void RefreshNow()
+    {
+        try
+        {
+            _wake.Release();
+        }
+        catch (SemaphoreFullException)
+        {
+        }
+    }
+
+    public async Task RunAsync(CancellationToken ct)
+    {
+        await PublishAsync(ct); // last known values, so a restart does not blank the sensors
+        while (!ct.IsCancellationRequested)
+        {
+            var ok = await CheckAsync(ct);
+            var now = time.GetUtcNow();
+            NextCheck = ok ? NextScheduled(now) : now + RetryAfterError;
+            while (NextCheck > time.GetUtcNow())
+            {
+                var left = NextCheck.Value - time.GetUtcNow();
+                if (await _wake.WaitAsync(left < KeepAlive ? left : KeepAlive, ct))
+                {
+                    break; // Refresh was pressed, or someone just signed in
+                }
+                if (left > KeepAlive)
+                {
+                    await KeepSignedInAsync(ct);
+                }
+            }
+        }
+    }
+
+    internal DateTimeOffset NextScheduled(DateTimeOffset now) => _schedule.GetNextOccurrence(now, time.LocalTimeZone) ?? now.AddDays(1);
+
+    private async Task KeepSignedInAsync(CancellationToken ct)
+    {
+        if (api.Current is not { CanRenew: true })
+        {
+            return;
+        }
+        try
+        {
+            await api.RenewAsync(ct);
+        }
+        catch (SignInNeededException e)
+        {
+            Problem = "Sign in to My Meralco to get your bill.";
+            Log.Warn($"sign-in needed: {e.Message}");
+            await SignInNeededAsync(true, ct);
+        }
+        catch (Exception e) when (e is HttpRequestException or InvalidDataException or JsonException || (e is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            Log.Warn($"could not renew the session today: {e.Message}");
+        }
+    }
+
+    /// <summary>One check. Returns false when it failed in a way worth retrying soon.</summary>
+    internal async Task<bool> CheckAsync(CancellationToken ct)
+    {
+        try
+        {
+            await ReadAsync(ct);
+            Problem = null;
+            await SignInNeededAsync(false, ct);
+            return true;
+        }
+        catch (SignInNeededException e)
+        {
+            Problem = "Sign in to My Meralco to get your bill.";
+            Log.Warn($"sign-in needed: {e.Message}");
+            await SignInNeededAsync(true, ct);
+            return true;
+        }
+        catch (Exception e) when (e is HttpRequestException or InvalidDataException or JsonException || (e is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            Problem = $"The last check failed: {e.Message}";
+            Log.Warn($"check failed, trying again in {RetryAfterError.TotalMinutes:0} minutes: {e.Message}");
+            return false;
+        }
+    }
+
+    private async Task ReadAsync(CancellationToken ct)
+    {
+        var list = await api.BillListAsync(ct);
+        var summary = BillSummary.From(list, options.ServiceId) ?? throw new InvalidDataException(options.ServiceId.Length > 0
+            ? "the service_id in the options was not found on this account"
+            : $"no account in the bill/list answer: {Json.Shape(list)}");
+
+        var state = (JsonObject)State.DeepClone();
+        var charges = (JsonObject)Charges.DeepClone();
+        state["amount_due"] = summary.AmountDue;
+        if (summary.DueDate is not null)
+        {
+            state["due_date"] = Iso(summary.DueDate);
+        }
+
+        if (await ConsumptionAsync(summary, ct) is { } use)
+        {
+            state["daily_consumption"] = use.DailyKwh;
+            state["daily_cost"] = use.DailyCost;
+            state["monthly_consumption"] = use.MonthlyKwh;
+            state["consumption"] = use.CurrentKwh ?? state["consumption"]?.DeepClone();
+        }
+
+        var pdfId = Json.Text(_saved["pdf_id"]);
+        BillPdf? newBill = null;
+        if (summary.Latest is { } latest && latest.PdfId != pdfId)
+        {
+            try
+            {
+                var bill = await readPdf(await api.BillPdfAsync(latest.PdfId, ct), ct);
+                var problems = bill.Problems();
+                if (problems.Count > 0)
+                {
+                    Log.Warn($"the bill PDF was only partly understood: {string.Join("; ", problems)}");
+                }
+                Apply(bill, state);
+                charges = new JsonObject(bill.Charges.Select(c => KeyValuePair.Create(c.Key, (JsonNode?)c.Value)));
+                // On the very first run nobody knows when the current bill appeared.
+                newBill = pdfId is null ? null : bill;
+                state["bill_first_seen"] = newBill is null ? null : Timestamp(time.GetUtcNow());
+                state["posting_delay"] = newBill is not null && bill.PeriodEnd is { } read
+                    ? DateOnly.FromDateTime(time.GetLocalNow().DateTime).DayNumber - read.DayNumber : null;
+                pdfId = latest.PdfId;
+            }
+            catch (Exception e) when (e is InvalidDataException or HttpRequestException or System.ComponentModel.Win32Exception)
+            {
+                Log.Warn($"could not read the bill PDF, trying again at the next check: {e.Message}");
+            }
+        }
+
+        state["last_update"] = Timestamp(time.GetUtcNow());
+        state["session_expires"] = Timestamp(Jwt.Expiry(api.Current?.RefreshToken));
+        _saved = new JsonObject { ["pdf_id"] = pdfId, ["state"] = state, ["charges"] = charges };
+        PrivateFile.WriteJson(statePath, _saved);
+        await PublishAsync(ct);
+        Log.Info("bill data updated");
+
+        if (newBill is not null && options.NotifyNewBill)
+        {
+            await ha.PushAsync("New Meralco bill", NewBillText(newBill), "meralco-bill", ct);
+        }
+    }
+
+    internal static string NewBillText(BillPdf b) =>
+        $"₱{b.AmountToPay:N2} due {b.DueDate:MMM d}. {b.ConsumptionKwh:0.##} kWh at ₱{b.RatePerKwh:N2}/kWh."
+        + (b.AppliedCredits > 0 ? $" ₱{b.AppliedCredits:N2} in credits was taken off." : "");
+
+    /// <summary>The app's code does not say which id this endpoint takes, so try the service number, then the account number.</summary>
+    private async Task<Consumption?> ConsumptionAsync(BillSummary summary, CancellationToken ct)
+    {
+        foreach (var id in new[] { summary.ServiceId, summary.AccountNumber }.OfType<string>())
+        {
+            try
+            {
+                if (Consumption.From(await api.ConsumptionAsync(id, ct)) is { } use)
+                {
+                    return use;
+                }
+            }
+            catch (HttpRequestException e) when (e.StatusCode is { } s && (int)s is >= 400 and < 500)
+            {
+            }
+        }
+        Log.Warn("no consumption figures from My Meralco this time");
+        return null;
+    }
+
+    private static void Apply(BillPdf b, JsonObject state)
+    {
+        state["bill_amount"] = b.AmountToPay;
+        state["electricity_cost"] = b.ElectricityCost;
+        state["applied_credits"] = b.Charges.Count == 0 ? null : b.AppliedCredits;
+        state["consumption"] = b.ConsumptionKwh;
+        state["rate"] = b.RatePerKwh;
+        state["meter_reading"] = b.CurrentReading;
+        state["bill_date"] = Iso(b.BillDate);
+        state["period_start"] = Iso(b.PeriodStart);
+        state["period_end"] = Iso(b.PeriodEnd);
+        state["next_reading_date"] = Iso(b.NextReadingDate);
+        if (b.DueDate is not null)
+        {
+            state["due_date"] = Iso(b.DueDate);
+        }
+    }
+
+    private static string? Timestamp(DateTimeOffset? t) => t?.ToString("yyyy-MM-ddTHH:mm:sszzz");
+
+    private static string? Iso(DateOnly? d) => d?.ToString("yyyy-MM-dd");
+
+    private async Task PublishAsync(CancellationToken ct)
+    {
+        if (State.Count > 0)
+        {
+            await publish("state", State.ToJsonString(), ct);
+            await publish("charges", Charges.ToJsonString(), ct);
+        }
+    }
+
+    private async Task SignInNeededAsync(bool needed, CancellationToken ct)
+    {
+        await publish("sign_in_needed", needed ? "ON" : "OFF", ct);
+        if (_signInNeeded == needed)
+        {
+            return;
+        }
+        _signInNeeded = needed;
+        await (needed ? ha.SignInNeededAsync(ct) : ha.SignInOkAsync(ct));
+    }
+}

@@ -1,0 +1,26 @@
+[tools]
+dotnet = "10"
+
+[env]
+DOTNET_CLI_TELEMETRY_OPTOUT = "1"
+DOTNET_NOLOGO = "1"
+
+[tasks.build]
+description = "Build the solution"
+run = "dotnet build MeralcoBill.slnx"
+
+[tasks.test]
+description = "Run unit tests"
+run = "dotnet test --solution MeralcoBill.slnx"
+
+[tasks.format]
+description = "Format the code"
+run = "dotnet format MeralcoBill.slnx"
+
+[tasks.parse]
+description = "Parse a bill PDF and print the values: mise run parse -- bill.pdf"
+run = "dotnet run --project src/MeralcoBill -- parse"
+
+[tasks.docker]
+description = "Build the add-on image the way Home Assistant does"
+run = "docker build --build-arg BUILD_ARCH=amd64 -t meralco-bill:dev ."

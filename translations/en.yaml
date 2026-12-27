@@ -1,0 +1,19 @@
+configuration:
+  check_schedule:
+    name: Check schedule (cron)
+    description: "When to check My Meralco: minute hour day month weekday, in your Home Assistant time zone. The default is every day at 9 AM. Example: 0 8,18 12-20 * * is 8 AM and 6 PM from the 12th to the 20th."
+  service_id:
+    name: Service ID Number (SIN)
+    description: Leave empty for the first service on your account. Set it only if you have more than one.
+  mqtt_topic_prefix:
+    name: MQTT topic prefix
+    description: Topics start with this.
+  notify_service:
+    name: Notify service
+    description: "Optional phone to notify, for example notify.mobile_app_my_phone."
+  notify_new_bill:
+    name: Notify on a new bill
+    description: Send a notification when a new bill arrives (needs a notify service).
+  log_level:
+    name: Log level
+    description: Use debug to log the shape of Meralco's answers. Values are never logged.

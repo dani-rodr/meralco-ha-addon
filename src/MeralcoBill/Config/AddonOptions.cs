@@ -1,0 +1,70 @@
+using Cronos;
+using MeralcoBill.Shared;
+
+namespace MeralcoBill.Config;
+
+/// <summary>
+/// The add-on options (config.yaml `options`), read from /data/options.json, or from MERALCO_* env vars in local runs.
+/// Defaults here must match config.yaml (a unit test checks it).
+/// </summary>
+public sealed record AddonOptions
+{
+    public string CheckSchedule { get; init; } = "0 9 * * *";
+    public string ServiceId { get; init; } = "";
+    public string MqttTopicPrefix { get; init; } = "meralco_bill";
+    public string NotifyService { get; init; } = "";
+    public bool NotifyNewBill { get; init; } = true;
+    public string LogLevel { get; init; } = "info";
+
+    public static readonly string[] Keys =
+        ["check_schedule", "service_id", "mqtt_topic_prefix", "notify_service", "notify_new_bill", "log_level"];
+
+    public static AddonOptions Load(string path = "/data/options.json", Func<string, string?>? env = null)
+    {
+        env ??= Environment.GetEnvironmentVariable;
+        var file = PrivateFile.ReadJson(path);
+        return From(key => file is not null ? Json.Text(file[key]) : env("MERALCO_" + key.ToUpperInvariant()));
+    }
+
+    internal static AddonOptions From(Func<string, string?> get)
+    {
+        var d = new AddonOptions();
+        string Str(string key, string fallback) => get(key) is { } v && v.Trim().Length > 0 ? v.Trim() : fallback;
+        return new AddonOptions
+        {
+            CheckSchedule = Str("check_schedule", d.CheckSchedule),
+            ServiceId = Str("service_id", d.ServiceId).Replace(" ", "", StringComparison.Ordinal),
+            MqttTopicPrefix = Str("mqtt_topic_prefix", d.MqttTopicPrefix).Trim('/'),
+            NotifyService = Str("notify_service", d.NotifyService).Replace("notify.", "", StringComparison.Ordinal),
+            NotifyNewBill = bool.TryParse(get("notify_new_bill"), out var b) ? b : d.NotifyNewBill,
+            LogLevel = Str("log_level", d.LogLevel),
+        };
+    }
+
+    /// <summary>The schedule, or the daily default (with an error in the log) when the option is not valid cron.</summary>
+    public CronExpression Schedule()
+    {
+        if (CronExpression.TryParse(CheckSchedule, out var cron))
+        {
+            return cron;
+        }
+        var fallback = new AddonOptions().CheckSchedule;
+        Log.Error($"check_schedule \"{CheckSchedule}\" is not a valid cron expression; using \"{fallback}\"");
+        return CronExpression.Parse(fallback);
+    }
+}
+
+/// <summary>Where files go and how Home Assistant is reached.</summary>
+public sealed record Runtime(string DataDir, string? HaBaseUrl, string? HaToken, bool InAddon, Uri ApiBase, Uri AppUrl)
+{
+    public static Runtime Detect(Func<string, string?>? env = null)
+    {
+        env ??= Environment.GetEnvironmentVariable;
+        var api = new Uri(env("MERALCO_API_BASE") is { Length: > 0 } a ? a : "https://api-morevamp.meco-soldel.com/production/");
+        var app = new Uri(env("MERALCO_APP_URL") is { Length: > 0 } u ? u : "https://mymeralco.com.ph/");
+        return env("SUPERVISOR_TOKEN") is { Length: > 0 } token
+            ? new Runtime("/data", "http://supervisor/core", token, true, api, app)
+            : new Runtime(env("MERALCO_DATA_DIR") ?? Path.Combine(Environment.CurrentDirectory, "data"),
+                env("HA_URL")?.TrimEnd('/'), env("HA_TOKEN"), false, api, app);
+    }
+}
