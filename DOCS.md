@@ -21,6 +21,7 @@ When the sign-in stops working, you get a **Meralco needs login** notification a
 | `mqtt_topic_prefix` | `meralco_bill` | Start of the MQTT topics and entity ids |
 | `notify_service` | empty | Phone to notify, for example `notify.mobile_app_my_phone` |
 | `notify_new_bill` | `true` | Notify when a new bill arrives (needs `notify_service`) |
+| `notify_unpaid` | `true` | Remind you once a day, at the scheduled check, while there is an amount due (needs `notify_service`) |
 | `log_level` | `info` | `debug` also logs the shape of Meralco's answers, never the values |
 
 ### Choosing a schedule
@@ -32,7 +33,7 @@ Keep the daily check for a few months and watch **Bill posting delay**: the days
 | `0 9 * * *` | Every day at 9 AM |
 | `0 8,18 12-20 * *` | 8 AM and 6 PM, from the 12th to the 20th |
 
-Outside the schedule the add-on still renews its sign-in every 6 hours. Meralco ends a sign-in after 24 hours without a renewal, so you need to sign in again if Home Assistant was off for a day. With a narrow schedule, **Amount due** may take until the next check to drop to 0 after you pay. Press **Refresh** to check right away.
+Outside the schedule the add-on still renews its sign-in every 6 hours. Meralco ends a sign-in after 24 hours without a renewal, so you need to sign in again if Home Assistant was off for a day. With a narrow schedule, **Amount due** may take until the next check to drop to 0 after you pay. Unpaid reminders also follow the schedule, so keep it covering the days up to your due date. Press **Refresh** to check right away.
 
 ## Entities
 

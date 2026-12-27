@@ -40,9 +40,11 @@ public sealed class BillPoller(
     public async Task RunAsync(CancellationToken ct)
     {
         await PublishAsync(ct); // last known values, so a restart does not blank the sensors
+        var scheduled = false;
         while (!ct.IsCancellationRequested)
         {
-            var ok = await CheckAsync(ct);
+            var ok = await CheckAsync(ct, scheduled);
+            scheduled |= ok; // the next check is a scheduled one, or a retry of this one
             var now = time.GetUtcNow();
             NextCheck = ok ? NextScheduled(now) : now + RetryAfterError;
             var renewAt = now + KeepAlive;
@@ -53,6 +55,7 @@ public sealed class BillPoller(
                 var wait = left < untilRenewal ? left : untilRenewal;
                 if (await _wake.WaitAsync(wait > TimeSpan.Zero ? wait : TimeSpan.Zero, ct))
                 {
+                    scheduled = false;
                     break; // Refresh was pressed, or someone just signed in
                 }
                 if (left > untilRenewal)
@@ -98,11 +101,11 @@ public sealed class BillPoller(
     }
 
     /// <summary>One check. Returns false when it failed in a way worth retrying soon.</summary>
-    internal async Task<bool> CheckAsync(CancellationToken ct)
+    internal async Task<bool> CheckAsync(CancellationToken ct, bool scheduled = false)
     {
         try
         {
-            await ReadAsync(ct);
+            await ReadAsync(scheduled, ct);
             Problem = null;
             await SignInNeededAsync(false, ct);
             return true;
@@ -122,7 +125,7 @@ public sealed class BillPoller(
         }
     }
 
-    private async Task ReadAsync(CancellationToken ct)
+    private async Task ReadAsync(bool scheduled, CancellationToken ct)
     {
         var list = await api.BillListAsync(ct);
         var summary = BillSummary.From(list, options.ServiceId) ?? throw new InvalidDataException(options.ServiceId.Length > 0
@@ -179,20 +182,41 @@ public sealed class BillPoller(
 
         state["last_update"] = Timestamp(time.GetUtcNow());
         state["session_expires"] = Timestamp(Jwt.Expiry(api.Current?.RefreshToken));
-        _saved = new JsonObject { ["pdf_id"] = pdfId, ["pdf_reader"] = reader, ["state"] = state, ["charges"] = charges };
+        var today = DateOnly.FromDateTime(time.GetLocalNow().DateTime);
+        var remindedOn = Json.Text(_saved["reminded_on"]);
+        var tellNewBill = newBill is not null && options.NotifyNewBill;
+        var remind = !tellNewBill && scheduled && options.NotifyUnpaid && summary.AmountDue > 0 && remindedOn != Iso(today);
+        if (tellNewBill || remind)
+        {
+            remindedOn = Iso(today);
+        }
+        _saved = new JsonObject { ["pdf_id"] = pdfId, ["pdf_reader"] = reader, ["reminded_on"] = remindedOn, ["state"] = state, ["charges"] = charges };
         PrivateFile.WriteJson(statePath, _saved);
         await PublishAsync(ct);
         Log.Info("bill data updated");
 
-        if (newBill is not null && options.NotifyNewBill)
+        if (tellNewBill)
         {
-            await ha.PushAsync("New Meralco bill", NewBillText(newBill), "meralco-bill", ct);
+            await ha.PushAsync("New Meralco bill", NewBillText(newBill!), "meralco-bill", ct);
+        }
+        else if (remind)
+        {
+            await ha.PushAsync("Meralco bill unpaid", UnpaidText(summary.AmountDue!.Value, Dates.Parse(Json.Text(state["due_date"])), today), "meralco-bill", ct);
         }
     }
 
     internal static string NewBillText(BillPdf b) =>
         $"₱{b.AmountToPay:N2} due {b.DueDate:MMM d}. {b.ConsumptionKwh:0.##} kWh at ₱{b.RatePerKwh:N2}/kWh."
         + (b.AppliedCredits > 0 ? $" ₱{b.AppliedCredits:N2} in credits was taken off." : "");
+
+    internal static string UnpaidText(decimal amount, DateOnly? due, DateOnly today) => $"₱{amount:N2} " + (due?.DayNumber - today.DayNumber) switch
+    {
+        null => "is unpaid.",
+        0 => "is due today.",
+        1 => "is due tomorrow.",
+        > 1 and var days => $"is due in {days} days ({due:MMM d}).",
+        _ => $"was due on {due:MMM d}.",
+    };
 
     /// <summary>The app's code does not say which id this endpoint takes, so try the service number, then the account number.</summary>
     private async Task<Consumption?> ConsumptionAsync(BillSummary summary, CancellationToken ct)

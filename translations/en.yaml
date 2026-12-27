@@ -14,6 +14,9 @@ configuration:
   notify_new_bill:
     name: Notify on a new bill
     description: Send a notification when a new bill arrives (needs a notify service).
+  notify_unpaid:
+    name: Remind me while unpaid
+    description: Send a reminder with each day's scheduled check while there is an amount due (needs a notify service).
   log_level:
     name: Log level
     description: Use debug to log the shape of Meralco's answers. Values are never logged.

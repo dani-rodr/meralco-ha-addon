@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3
+
+- Remind you once a day, at the scheduled check, while a bill is unpaid. Turn it off with `notify_unpaid`.
+
 ## 0.1.2
 
 - Renew the sign-in every 6 hours, and retry after 30 minutes when that fails. Meralco ends it after 24 hours, so renewing once a day could be too late.

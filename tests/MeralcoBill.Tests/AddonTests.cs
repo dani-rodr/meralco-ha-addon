@@ -113,4 +113,57 @@ public class AddonTests
     public void New_bill_message_is_readable() => Assert.Equal(
         "₱900.50 due Apr 26. 250 kWh at ₱12.50/kWh. ₱2,000.00 in credits was taken off.",
         BillPoller.NewBillText(new BillPdf { AmountToPay = 900.5m, DueDate = new DateOnly(2026, 4, 26), ConsumptionKwh = 250, RatePerKwh = 12.5m, Charges = new Dictionary<string, decimal> { ["applied_credits"] = -2000m } }));
+
+    [Theory]
+    [InlineData("2026-04-26", "₱1,125.00 is due in 6 days (Apr 26).")]
+    [InlineData("2026-04-21", "₱1,125.00 is due tomorrow.")]
+    [InlineData("2026-04-20", "₱1,125.00 is due today.")]
+    [InlineData("2026-04-18", "₱1,125.00 was due on Apr 18.")]
+    [InlineData(null, "₱1,125.00 is unpaid.")]
+    public void Unpaid_reminder_is_readable(string? due, string text) =>
+        Assert.Equal(text, BillPoller.UnpaidText(1125m, Dates.Parse(due), new DateOnly(2026, 4, 20)));
+
+    [Fact]
+    public async Task Reminds_once_a_day_on_scheduled_checks_until_paid()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var amount = 1125;
+        var pdf = "p1";
+        var http = new FakeHttp(r => (HttpStatusCode.OK, r.RequestUri!.AbsolutePath switch
+        {
+            "/production/bill/list" => $$"""{"result":[{"cxe_can":"1234567890","amount":{{amount}},"pdf_list":[{"cxe_sin":"111111111111","sin_pdf":[{"Month":"Apr","Year":2026,"pdf_id":"{{pdf}}"}]}]}]}""",
+            "/production/bill/pdf/p1" or "/production/bill/pdf/p2" => $$"""{"result":"{{Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes("%PDF" + new string('x', 200)))}}"}""",
+            _ => "{}",
+        }));
+        var client = new HttpClient(http);
+        var time = new FakeTimeProvider(Helpers.Now);
+        var store = new SessionStore(Helpers.TempFile("session.json"));
+        store.Save(Helpers.Session(Helpers.Now.AddDays(20)));
+        var options = new AddonOptions { NotifyService = "phone" };
+        var poller = new BillPoller(new MeralcoApi(client, Helpers.Api, store, time), options,
+            new HaClient(client, new Runtime(".", "http://ha.test", "token", false, Helpers.Api, Helpers.Api), options),
+            (_, _, _) => Task.CompletedTask, (_, _) => Task.FromResult(new BillPdf { DueDate = new DateOnly(2026, 4, 26) }), Helpers.TempFile("state.json"), time);
+        int Pushes() => http.Requests.Count(r => r.RequestUri!.AbsolutePath == "/api/services/notify/phone");
+
+        await poller.CheckAsync(ct); // a restart or Refresh stays quiet
+        Assert.Equal(0, Pushes());
+        await poller.CheckAsync(ct, scheduled: true);
+        await poller.CheckAsync(ct, scheduled: true);
+        Assert.Equal(1, Pushes());
+
+        time.Advance(TimeSpan.FromDays(1));
+        await poller.CheckAsync(ct, scheduled: true);
+        Assert.Equal(2, Pushes());
+
+        time.Advance(TimeSpan.FromDays(1));
+        pdf = "p2"; // the new bill message already says it, so no reminder that day
+        await poller.CheckAsync(ct, scheduled: true);
+        await poller.CheckAsync(ct, scheduled: true);
+        Assert.Equal(3, Pushes());
+
+        time.Advance(TimeSpan.FromDays(1));
+        amount = 0;
+        await poller.CheckAsync(ct, scheduled: true);
+        Assert.Equal(3, Pushes());
+    }
 }

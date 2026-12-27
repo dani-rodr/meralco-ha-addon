@@ -14,10 +14,11 @@ public sealed record AddonOptions
     public string MqttTopicPrefix { get; init; } = "meralco_bill";
     public string NotifyService { get; init; } = "";
     public bool NotifyNewBill { get; init; } = true;
+    public bool NotifyUnpaid { get; init; } = true;
     public string LogLevel { get; init; } = "info";
 
     public static readonly string[] Keys =
-        ["check_schedule", "service_id", "mqtt_topic_prefix", "notify_service", "notify_new_bill", "log_level"];
+        ["check_schedule", "service_id", "mqtt_topic_prefix", "notify_service", "notify_new_bill", "notify_unpaid", "log_level"];
 
     public static AddonOptions Load(string path = "/data/options.json", Func<string, string?>? env = null)
     {
@@ -30,13 +31,15 @@ public sealed record AddonOptions
     {
         var d = new AddonOptions();
         string Str(string key, string fallback) => get(key) is { } v && v.Trim().Length > 0 ? v.Trim() : fallback;
+        bool Flag(string key, bool fallback) => bool.TryParse(get(key), out var b) ? b : fallback;
         return new AddonOptions
         {
             CheckSchedule = Str("check_schedule", d.CheckSchedule),
             ServiceId = Str("service_id", d.ServiceId).Replace(" ", "", StringComparison.Ordinal),
             MqttTopicPrefix = Str("mqtt_topic_prefix", d.MqttTopicPrefix).Trim('/'),
             NotifyService = Str("notify_service", d.NotifyService).Replace("notify.", "", StringComparison.Ordinal),
-            NotifyNewBill = bool.TryParse(get("notify_new_bill"), out var b) ? b : d.NotifyNewBill,
+            NotifyNewBill = Flag("notify_new_bill", d.NotifyNewBill),
+            NotifyUnpaid = Flag("notify_unpaid", d.NotifyUnpaid),
             LogLevel = Str("log_level", d.LogLevel),
         };
     }
