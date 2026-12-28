@@ -21,12 +21,26 @@
       <dl id="facts"></dl>
       <details><summary>Charges</summary><dl id="charges"></dl></details>
     </section>
+    <section id="bills" hidden>
+      <h2>Bills</h2>
+      <ul id="bill-list"></ul>
+    </section>
     <section id="signin">
       <h2 id="signin-title">Sign in to My Meralco</h2>
       <p>A browser opens here. Sign in the way you normally do, with Google or your email, and type the OTP yourself. It closes by itself when you are in.</p>
       <button id="start">Sign in</button>
       <button id="signout" class="quiet" hidden>Forget this sign-in</button>
     </section>
+  </main>
+
+  <main id="viewer" hidden>
+    <header>
+      <h1 id="viewer-title"></h1>
+      <a id="save" class="button quiet">Save PDF</a>
+      <button id="close-bill" class="quiet">Close</button>
+    </header>
+    <p id="viewer-status" role="status"></p>
+    <div id="pages"></div>
   </main>
 
   <main id="login" hidden>

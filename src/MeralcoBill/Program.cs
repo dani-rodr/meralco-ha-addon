@@ -82,7 +82,7 @@ if (!options.RememberBrowser)
     await login.ForgetAsync(); // the option was turned off
 }
 
-await using var web = WebUi.Build(runtime, api, login, poller);
+await using var web = WebUi.Build(runtime, api, login, poller, new BillArchive(api, Path.Combine(runtime.DataDir, "bills")));
 await web.StartAsync(ct);
 try
 {

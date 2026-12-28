@@ -81,4 +81,41 @@ public class BillTests
         Assert.DoesNotContain("1234567890", shape);
         Assert.DoesNotContain("secret-id", shape);
     }
+
+    [Fact]
+    public void Lists_bills_newest_first_with_their_usage()
+    {
+        BillFile[] files = [new("a", 2025, 12, false), new("b", 2026, 2, false), new("c", 2026, 2, true), new("a", 2025, 12, false)];
+        var use = Consumption.From(JsonNode.Parse("""
+            {"result":{"current_consumption":"250","annual_bills":[{"year":"2026","data":[{"bill_month":"Feb","bill_year":"2026","bill_usage":250,"total_amount":1125.5}]}]}}
+            """))!;
+        var bills = BillEntry.List(files, use.History);
+        Assert.Equal(["c", "b", "a"], bills.Select(b => b.PdfId));
+        Assert.Equal((250m, 1125.5m, (decimal?)null), (bills[0].Kwh, bills[0].Amount, bills[2].Kwh));
+        Assert.Equal(bills[0], BillEntry.From(bills[0].ToJson()));
+        Assert.DoesNotContain(bills, b => b.Key.Contains(b.PdfId, StringComparison.Ordinal) && b.Key.Length < 16);
+    }
+
+    [Fact]
+    public async Task Downloads_a_bill_once_and_opens_it_again_while_signed_out()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var pdf = Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes("%PDF" + new string('x', 200)));
+        var http = new FakeHttp(_ => (System.Net.HttpStatusCode.OK, $$"""{"result":"{{pdf}}"}"""));
+        var store = new SessionStore(Helpers.TempFile("session.json"));
+        store.Save(Helpers.Session(Helpers.Now.AddDays(1)));
+        var api = new MeralcoApi(new HttpClient(http), Helpers.Api, store, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(Helpers.Now));
+        var archive = new BillArchive(api, Helpers.TempFile("bills"));
+        var bill = new BillEntry("../../evil", 2026, 4, false, null, null);
+
+        var path = await archive.FileAsync(bill, ct);
+        Assert.Equal($"{bill.Key}.pdf", Path.GetFileName(path));
+        await api.SignOutAsync(ct);
+        Assert.Equal(path, await archive.FileAsync(bill, ct));
+        Assert.Single(http.Requests);
+
+        await archive.ClearAsync();
+        Assert.False(File.Exists(path));
+        await Assert.ThrowsAsync<SignInNeededException>(() => archive.FileAsync(bill, ct));
+    }
 }

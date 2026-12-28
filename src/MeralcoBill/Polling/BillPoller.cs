@@ -26,6 +26,7 @@ public sealed class BillPoller(
 
     /// <summary>The values last published, for the add-on page.</summary>
     public JsonObject State => _saved["state"] as JsonObject ?? [];
+    public IReadOnlyList<BillEntry> Bills => [.. (_saved["bills"] as JsonArray ?? []).Select(BillEntry.From).OfType<BillEntry>()];
     public JsonObject Charges => _saved["charges"] as JsonObject ?? [];
     public string? Problem { get; private set; }
     public bool SignInNeeded => _signInNeeded == true;
@@ -160,8 +161,10 @@ public sealed class BillPoller(
             state["due_date"] = Iso(summary.DueDate);
         }
 
+        IReadOnlyList<MonthUse> history = [.. Bills.Select(b => new MonthUse(b.Year, b.Month, b.Kwh, b.Amount))];
         if (await ConsumptionAsync(summary, ct) is { } use)
         {
+            history = use.History.Count > 0 ? use.History : history;
             state["daily_consumption"] = use.DailyKwh;
             state["daily_cost"] = use.DailyCost;
             state["monthly_consumption"] = use.MonthlyKwh;
@@ -210,7 +213,15 @@ public sealed class BillPoller(
         {
             remindedOn = Iso(today);
         }
-        _saved = new JsonObject { ["pdf_id"] = pdfId, ["pdf_reader"] = reader, ["reminded_on"] = remindedOn, ["state"] = state, ["charges"] = charges };
+        _saved = new JsonObject
+        {
+            ["pdf_id"] = pdfId,
+            ["pdf_reader"] = reader,
+            ["reminded_on"] = remindedOn,
+            ["state"] = state,
+            ["charges"] = charges,
+            ["bills"] = new JsonArray([.. BillEntry.List(summary.Files, history).Select(b => (JsonNode?)b.ToJson())]),
+        };
         PrivateFile.WriteJson(statePath, _saved);
         await PublishAsync(ct);
         Log.Info("bill data updated");

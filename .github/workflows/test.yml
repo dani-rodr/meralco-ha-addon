@@ -26,4 +26,5 @@ jobs:
       - name: Binary and login tools are there
         run: |
           docker run --rm --entrypoint /app/MeralcoBill meralco-bill:test help
+          docker run --rm --entrypoint sh meralco-bill:test -c "command -v pdftotext pdftoppm pdfinfo"
           docker run --rm --entrypoint /app/MeralcoBill meralco-bill:test check-login-browser

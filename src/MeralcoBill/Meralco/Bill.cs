@@ -85,14 +85,26 @@ public sealed record BillSummary(string? AccountNumber, string? ServiceId, decim
             : null;
 }
 
+/// <summary>One month in the dashboard's usage history.</summary>
+public sealed record MonthUse(int Year, int Month, decimal? Kwh, decimal? Amount);
+
 /// <summary>What `bill/consumption/{id}` says (the dashboard's figures).</summary>
 public sealed record Consumption(decimal? CurrentKwh, string? Comparison, decimal? DailyKwh, decimal? DailyCost, decimal? MonthlyKwh)
 {
+    public IReadOnlyList<MonthUse> History { get; init; } = [];
+
     public static Consumption? From(JsonNode? node) =>
         Json.Objects(node).FirstOrDefault(o => o.ContainsKey("current_consumption") || o.ContainsKey("annual_bills")) is { } o
             ? new Consumption(Json.Number(o["current_consumption"]), Json.Text(o["current_comparison"]),
                 Json.Number(o["daily_consumption"]), Json.Number(o["daily_cost"]), Json.Number(o["monthly_consumption"]))
+            {
+                History = [.. Json.Objects(o["annual_bills"]).Select(ToMonth).OfType<MonthUse>()],
+            }
             : null;
+
+    private static MonthUse? ToMonth(JsonObject o) =>
+        Json.Number(o["bill_year"]) is { } year && Dates.Month(Json.Text(o["bill_month"])) is { } month
+            ? new MonthUse((int)year, month, Json.Number(o["bill_usage"]), Json.Number(o["total_amount"])) : null;
 }
 
 public static class Dates

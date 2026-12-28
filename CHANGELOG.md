@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.8
+
+- List your bills on the add-on page and open them there, with zoom and a PDF download. A bill you opened before also opens while signed out.
+
 ## 0.1.7
 
 - New option `remember_browser` (off by default): keep the sign-in browser's logins, so Google may skip its 2-step check next time. Never included in backups.

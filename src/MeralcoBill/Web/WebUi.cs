@@ -15,7 +15,7 @@ public static class WebUi
 {
     private static readonly IPAddress Ingress = IPAddress.Parse("172.30.32.2");
 
-    public static WebApplication Build(Runtime runtime, MeralcoApi api, LoginBrowser login, BillPoller poller)
+    public static WebApplication Build(Runtime runtime, MeralcoApi api, LoginBrowser login, BillPoller poller, BillArchive archive)
     {
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
         {
@@ -61,11 +61,21 @@ public static class WebUi
             ["nextCheck"] = poller.NextCheck?.ToString("O"),
             ["state"] = poller.State.DeepClone(),
             ["charges"] = poller.Charges.DeepClone(),
+            ["bills"] = new JsonArray([.. poller.Bills.Select(b => (JsonNode?)new JsonObject
+            {
+                ["key"] = b.Key, ["year"] = b.Year, ["month"] = b.Month, ["replacement"] = b.Replacement, ["kwh"] = b.Kwh, ["amount"] = b.Amount,
+            })]),
         }.ToJsonString(), "application/json"));
+        app.MapGet("/api/bills/{key}", (string key, HttpContext ctx) => BillAsync(ctx, key, async (_, pdf, ct) =>
+            Results.Text(new JsonObject { ["pages"] = await BillArchive.PagesAsync(pdf, ct) }.ToJsonString(), "application/json")));
+        app.MapGet("/api/bills/{key}/{page:int:min(1):max(99)}.png", (string key, int page, HttpContext ctx) => BillAsync(ctx, key, async (_, pdf, ct) =>
+            Results.Bytes(await BillArchive.PictureAsync(pdf, page, ct), "image/png")));
+        app.MapGet("/api/bills/{key}/pdf", (string key, HttpContext ctx) => BillAsync(ctx, key, (bill, pdf, _) =>
+            Task.FromResult(Results.File(Path.GetFullPath(pdf), "application/pdf", $"Meralco {bill.Year}-{bill.Month:00}{(bill.Replacement ? " replacement" : "")}.pdf"))));
         app.MapPost("/api/login/start", () => { login.Start(); return Results.NoContent(); });
         app.MapPost("/api/login/stop", async () => { await login.StopAsync(); return Results.NoContent(); });
         app.MapPost("/api/refresh", () => { poller.RefreshNow(); return Results.NoContent(); });
-        app.MapPost("/api/signout", async (CancellationToken ct) => { await login.ForgetAsync(); await api.SignOutAsync(ct); poller.RefreshNow(); return Results.NoContent(); });
+        app.MapPost("/api/signout", async (CancellationToken ct) => { await login.ForgetAsync(); await api.SignOutAsync(ct); await archive.ClearAsync(); poller.RefreshNow(); return Results.NoContent(); });
         app.MapPost("/api/page-error", async (HttpRequest request, CancellationToken ct) =>
         {
             var buffer = new byte[300];
@@ -76,6 +86,29 @@ public static class WebUi
         });
         app.Map("/vnc", VncAsync);
         return app;
+
+        async Task<IResult> BillAsync(HttpContext ctx, string key, Func<BillEntry, string, CancellationToken, Task<IResult>> answer)
+        {
+            ctx.Response.Headers.CacheControl = "no-store";
+            if (poller.Bills.FirstOrDefault(b => b.Key == key) is not { } bill)
+            {
+                return Results.Text("This bill is no longer in Meralco's list.", statusCode: StatusCodes.Status404NotFound);
+            }
+            try
+            {
+                return await answer(bill, await archive.FileAsync(bill, ctx.RequestAborted), ctx.RequestAborted);
+            }
+            catch (SignInNeededException)
+            {
+                return Results.Text("Sign in to My Meralco to open this bill for the first time.", statusCode: StatusCodes.Status409Conflict);
+            }
+            catch (Exception e) when (e is HttpRequestException or InvalidDataException or System.Text.Json.JsonException or System.ComponentModel.Win32Exception
+                || (e is OperationCanceledException && !ctx.RequestAborted.IsCancellationRequested))
+            {
+                Log.Warn($"could not open the bill for {bill.Year}-{bill.Month:00}: {e.Message}");
+                return Results.Text("Meralco did not give this bill. Try again later.", statusCode: StatusCodes.Status502BadGateway);
+            }
+        }
     }
 
     /// <summary>Carries VNC between the browser's WebSocket and x11vnc, which only listens inside the container.</summary>

@@ -11,7 +11,7 @@ const kwh = n => n == null ? '–' : `${n.toLocaleString('en-PH')} kWh`;
 const active = ['Starting', 'WaitingForUser', 'Finishing'];
 const loginText = { Starting: 'Opening the browser…', WaitingForUser: 'Sign in below', Finishing: 'Signed in. Finishing up, please wait…' };
 
-let rfb = null, timer = null, connecting = false, viewer = null, failures = 0;
+let rfb = null, timer = null, connecting = false, viewer = null, failures = 0, open = null, listed = '';
 
 const post = path => fetch(path, { method: 'POST' });
 
@@ -26,7 +26,9 @@ function rows(list, entries) {
 
 function show(s) {
   const busy = active.includes(s.login), b = s.state;
-  $('home').hidden = busy;
+  if (busy && open) closeBill();
+  $('home').hidden = busy || open !== null;
+  $('viewer').hidden = busy || open === null;
   $('login').hidden = !busy;
   if (!(s.login === 'WaitingForUser' && failures > 2)) $('login-status').textContent = loginText[s.login] ?? '';
   if (s.login === 'WaitingForUser' && !rfb && !connecting) connect();
@@ -41,6 +43,7 @@ function show(s) {
   $('signout').hidden = !s.signedIn && !s.remembered;
   $('refresh').hidden = !s.signedIn;
 
+  listBills(s.bills);
   $('bill').hidden = b.last_update == null;
   if (b.last_update == null) return;
   $('amount').textContent = peso(b.amount_due);
@@ -57,6 +60,72 @@ function show(s) {
     ['Last checked', new Date(b.last_update).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' })],
   ]);
   rows($('charges'), Object.entries(s.charges).map(([k, v]) => [k.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase()), peso(v)]));
+}
+
+const monthName = b => new Intl.DateTimeFormat('en-PH', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(Date.UTC(b.year, b.month - 1)) + (b.replacement ? ' (replacement)' : '');
+
+function listBills(bills) {
+  $('bills').hidden = bills.length === 0;
+  const now = JSON.stringify(bills);
+  if (now === listed) return; // keep the focus where it is
+  listed = now;
+  $('bill-list').replaceChildren(...bills.map(b => {
+    const item = document.createElement('li'), button = document.createElement('button'), use = document.createElement('span');
+    button.className = 'row';
+    button.append(monthName(b), use);
+    use.textContent = b.kwh ? kwh(b.kwh) : '';
+    button.onclick = () => openBill(b);
+    item.append(button);
+    return item;
+  }));
+}
+
+async function openBill(b) {
+  open = b.key;
+  history.pushState({ bill: b.key }, ''); // the phone's back button closes the bill
+  $('home').hidden = true;
+  $('viewer').hidden = false;
+  $('viewer-title').textContent = monthName(b);
+  $('viewer-status').textContent = 'Opening the bill…';
+  $('save').hidden = true;
+  $('pages').replaceChildren();
+  $('pages').classList.remove('zoomed');
+  scrollTo(0, 0);
+  try {
+    const r = await fetch(`api/bills/${b.key}`, { cache: 'no-store' });
+    if (!r.ok) throw new Error(await r.text());
+    const { pages } = await r.json();
+    if (open !== b.key) return;
+    $('save').href = `api/bills/${b.key}/pdf`;
+    $('save').hidden = false;
+    $('viewer-status').textContent = 'Tap a page to zoom.';
+    $('pages').replaceChildren(...Array.from({ length: pages }, (_, i) => {
+      const img = document.createElement('img');
+      img.loading = i === 0 ? 'eager' : 'lazy';
+      img.alt = `Page ${i + 1} of ${pages}`;
+      img.src = `api/bills/${b.key}/${i + 1}.png`;
+      img.onclick = e => zoom(e);
+      return img;
+    }));
+  } catch (e) {
+    if (open === b.key) $('viewer-status').textContent = e.message || 'The bill could not be opened.';
+  }
+}
+
+function zoom(e) {
+  const pages = $('pages'), box = e.target.getBoundingClientRect();
+  const x = (e.clientX - box.left) / box.width, y = (e.clientY - box.top) / box.height;
+  pages.classList.toggle('zoomed');
+  const now = e.target.getBoundingClientRect();
+  pages.scrollLeft = x * now.width - pages.clientWidth / 2;
+  scrollBy(0, now.top + y * now.height - e.clientY);
+}
+
+function closeBill() {
+  open = null;
+  $('pages').replaceChildren();
+  $('viewer').hidden = true;
+  $('home').hidden = false;
 }
 
 function loadViewer() {
@@ -128,6 +197,8 @@ async function press(button, path) {
   poll();
 }
 
+$('close-bill').onclick = () => history.back();
+addEventListener('popstate', () => { if (open) closeBill(); });
 $('start').onclick = e => {
   $('notice').textContent = 'Opening the browser…';
   $('notice').hidden = false;
