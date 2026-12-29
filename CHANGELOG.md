@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.12
+
+- Do not count the Subsidies subtotal, or an amount printed for two charges, twice.
+
 ## 0.1.11
 
 - Read older bills better: the bill date when it is the last day of the period, and charge lines that only some months have.

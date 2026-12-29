@@ -12,7 +12,7 @@ namespace MeralcoBill.Meralco;
 public static partial class BillPdfReader
 {
     /// <summary>Raise this when the reader changes, so the current bill is read again after an update.</summary>
-    public const int Version = 4;
+    public const int Version = 5;
 
     internal sealed record Word(string Text, double X0, double Y0, double X1, double Y1)
     {
@@ -77,6 +77,15 @@ public static partial class BillPdfReader
         }
         var periodCharges = Beside(lines, "Charges for this billing period").Select(Amount).FirstOrDefault(a => a is not null);
         var others = OtherCharges(lines);
+        if (charges.TryGetValue("subsidies", out var subsidies) && subsidies == charges.GetValueOrDefault("senior_citizen") + charges.GetValueOrDefault("lifeline"))
+        {
+            charges.Remove("subsidies"); // some months print it as the subtotal of those two
+        }
+        if (periodCharges is { } printed && charges.Values.Sum() - printed is var excess && excess > 0.05m
+            && charges.Where(c => Math.Abs(c.Value - excess) <= 0.05m).ToList() is { Count: 2 } twins)
+        {
+            charges.Remove(twins[1].Key); // one amount printed for two names
+        }
         if (periodCharges is { } total && charges.Count > 0 && total - charges.Values.Sum() is var gap && Math.Abs(gap) > 0.05m)
         {
             // Some months have lines that are not in the list above. Only trust them when they make the bill add up.

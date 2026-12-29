@@ -62,6 +62,20 @@ public class BillTests
     }
 
     [Fact]
+    public void Counts_a_subsidies_subtotal_and_a_doubled_amount_once()
+    {
+        // Senior Citizen 0.05 + Lifeline 4.95 = Subsidies 5.00, and GEA-All shows the FIT-All amount again.
+        var html = FixtureHtml("</body>", """<word xMin="330" yMin="700" xMax="370" yMax="707">Subsidies</word><word xMin="550" yMin="700" xMax="575" yMax="707">5.00</word></body>""")
+            .Replace(">10.00<", ">50.00<", StringComparison.Ordinal).Replace(">1,125.00<", ">1,115.00<", StringComparison.Ordinal);
+        var b = BillPdfReader.Parse(html);
+        Assert.Equal(50m, b.Charges["fit_all"]);
+        Assert.DoesNotContain("subsidies", b.Charges.Keys);
+        Assert.DoesNotContain("gea_all", b.Charges.Keys);
+        Assert.Equal(1115m, b.PeriodCharges);
+        Assert.Empty(b.Problems());
+    }
+
+    [Fact]
     public void Says_so_when_the_numbers_do_not_add_up()
     {
         var b = Fixture();
