@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.10
+
+- Browse your bills by month: arrows beside the month show that bill's amount, usage, rate, meter readings and charges, read from its PDF. **View PDF** opens it.
+- The list of all bills is grouped by year and collapsed, so it stays short as bills add up.
+- Drop the page title that Home Assistant already shows, and move **Check now** down to the sign-in card.
+
 ## 0.1.9
 
 - Keep every bill: all PDFs are downloaded by themselves and stay after Meralco drops them from its list. They are now included in Home Assistant backups.

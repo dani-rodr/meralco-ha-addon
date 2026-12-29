@@ -9,27 +9,32 @@
 </head>
 <body>
   <main id="home">
-    <header>
-      <h1>Meralco Bill</h1>
-      <button id="refresh" class="quiet">Check now</button>
+    <header id="months">
+      <button id="older" class="quiet arrow" aria-label="Older bill">&lsaquo;</button>
+      <h1 id="month" aria-live="polite"></h1>
+      <button id="newer" class="quiet arrow" aria-label="Newer bill">&rsaquo;</button>
     </header>
     <p id="notice" role="status">Loading…</p>
     <section id="bill" hidden>
-      <p class="label">Amount due</p>
+      <p id="amount-label" class="label"></p>
       <p id="amount" class="amount"></p>
       <p id="due" class="sub"></p>
       <dl id="facts"></dl>
-      <details><summary>Charges</summary><dl id="charges"></dl></details>
+      <p id="incomplete" class="sub" hidden>Some values could not be read from this bill. Open the PDF to see them.</p>
+      <details id="charges-box"><summary>Charges</summary><dl id="charges"></dl></details>
+      <button id="view-pdf" class="quiet">View PDF</button>
     </section>
     <section id="bills" hidden>
-      <h2>Bills</h2>
+      <h2>All bills</h2>
       <p id="bill-count" class="sub"></p>
-      <ul id="bill-list"></ul>
+      <div id="years"></div>
       <details id="deleted" hidden><summary>Deleted</summary><ul id="deleted-list"></ul></details>
     </section>
     <section id="signin">
       <h2 id="signin-title">Sign in to My Meralco</h2>
-      <p>A browser opens here. Sign in the way you normally do, with Google or your email, and type the OTP yourself. It closes by itself when you are in.</p>
+      <p id="signin-help">A browser opens here. Sign in the way you normally do, with Google or your email, and type the OTP yourself. It closes by itself when you are in.</p>
+      <dl id="checks"></dl>
+      <button id="refresh" class="quiet">Check now</button>
       <button id="start">Sign in</button>
       <button id="signout" class="quiet" hidden>Forget this sign-in</button>
     </section>

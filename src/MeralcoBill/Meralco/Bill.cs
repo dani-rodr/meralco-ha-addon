@@ -26,6 +26,25 @@ public sealed record BillPdf
     /// <summary>What the electricity cost before credits.</summary>
     public decimal? ElectricityCost => Charges.Count == 0 ? null : Charges.Where(c => c.Key != "applied_credits").Sum(c => c.Value);
 
+    /// <summary>The values under the names used on MQTT and on the page.</summary>
+    public JsonObject Values() => new()
+    {
+        ["bill_amount"] = AmountToPay,
+        ["electricity_cost"] = ElectricityCost,
+        ["applied_credits"] = Charges.Count == 0 ? null : AppliedCredits,
+        ["consumption"] = ConsumptionKwh,
+        ["rate"] = RatePerKwh,
+        ["meter_reading"] = CurrentReading,
+        ["previous_reading"] = PreviousReading,
+        ["bill_date"] = BillDate?.ToString("yyyy-MM-dd"),
+        ["due_date"] = DueDate?.ToString("yyyy-MM-dd"),
+        ["period_start"] = PeriodStart?.ToString("yyyy-MM-dd"),
+        ["period_end"] = PeriodEnd?.ToString("yyyy-MM-dd"),
+        ["next_reading_date"] = NextReadingDate?.ToString("yyyy-MM-dd"),
+    };
+
+    public JsonObject ChargesJson() => new(Charges.Select(c => KeyValuePair.Create(c.Key, (JsonNode?)c.Value)));
+
     /// <summary>Things that do not add up; empty when the reading can be trusted.</summary>
     public IReadOnlyList<string> Problems()
     {

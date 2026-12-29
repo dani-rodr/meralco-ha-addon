@@ -35,8 +35,8 @@ public sealed record BillEntry(string PdfId, int Year, int Month, bool Replaceme
             ? new BillEntry(id, (int)year, (int)month, Json.Flag(o["replacement"]), Json.Number(o["kwh"]), Json.Number(o["amount"])) : null;
 }
 
-/// <summary>A bill in the archive. Offered means Meralco still has it: in its current list, or in the older one.</summary>
-public sealed record ArchivedBill(BillEntry Bill, bool Listed, bool Older, bool Deleted)
+/// <summary>A bill in the archive. Details are what its PDF says. Offered means Meralco still has it: in its current list, or in the older one.</summary>
+public sealed record ArchivedBill(BillEntry Bill, bool Listed, bool Older, bool Deleted, JsonObject? Details = null)
 {
     public bool Offered => Listed || Older;
 }
@@ -45,7 +45,7 @@ public sealed record ArchivedBill(BillEntry Bill, bool Listed, bool Older, bool 
 /// The owner's bill PDFs. Every bill Meralco offers is downloaded and then kept, also after Meralco drops it, until the owner deletes it.
 /// Pages are turned into pictures here, because phones often cannot show a PDF inside a page.
 /// </summary>
-public sealed partial class BillArchive(MeralcoApi api, string dir)
+public sealed partial class BillArchive(MeralcoApi api, string dir, Func<byte[], CancellationToken, Task<BillPdf>> readPdf)
 {
     /// <summary>Raise this when the search for older bills changes, so it runs once more.</summary>
     private const int OlderSearch = 1;
@@ -65,6 +65,9 @@ public sealed partial class BillArchive(MeralcoApi api, string dir)
     public IReadOnlyList<BillEntry> Deleted => [.. Items().Where(i => i.Deleted && i.Offered).Select(i => i.Bill)];
 
     public bool IsSaved(BillEntry bill) => File.Exists(PathOf(bill));
+
+    /// <summary>What the bill's PDF says, or null when it was not read yet.</summary>
+    public JsonObject? Details(BillEntry bill) => Items().FirstOrDefault(i => i.Bill.Key == bill.Key)?.Details;
 
     /// <summary>Takes over Meralco's current list. Bills that are no longer in it stay.</summary>
     public void Update(IReadOnlyList<BillEntry> current, string? serviceId)
@@ -99,6 +102,10 @@ public sealed partial class BillArchive(MeralcoApi api, string dir)
                     Log.Warn($"could not save the bill for {bill.Year}-{bill.Month:00}: {e.Message}");
                 }
                 await Task.Delay(Pause, ct);
+            }
+            foreach (var item in Items().Where(i => Json.Number(i.Details?["reader"]) != BillPdfReader.Version && IsSaved(i.Bill)))
+            {
+                await ReadAsync(item.Bill, ct); // saved by an earlier version
             }
             if (saved > 0)
             {
@@ -168,6 +175,7 @@ public sealed partial class BillArchive(MeralcoApi api, string dir)
             if (!File.Exists(path))
             {
                 PrivateFile.WriteBytes(path, await api.BillPdfAsync(bill.PdfId, ct));
+                await ReadAsync(bill, ct);
             }
             return path;
         }
@@ -175,6 +183,26 @@ public sealed partial class BillArchive(MeralcoApi api, string dir)
         {
             _gate.Release();
         }
+    }
+
+    private async Task ReadAsync(BillEntry bill, CancellationToken ct)
+    {
+        var details = new JsonObject { ["reader"] = BillPdfReader.Version };
+        try
+        {
+            var pdf = await readPdf(await File.ReadAllBytesAsync(PathOf(bill), ct), ct);
+            var problems = pdf.Problems();
+            if (problems.Count > 0)
+            {
+                Log.Warn($"the bill for {bill.Year}-{bill.Month:00} was only partly understood: {string.Join("; ", problems)}");
+            }
+            (details["values"], details["charges"], details["complete"]) = (pdf.Values(), pdf.ChargesJson(), problems.Count == 0);
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or System.ComponentModel.Win32Exception)
+        {
+            Log.Warn($"the bill for {bill.Year}-{bill.Month:00} could not be read: {e.Message}");
+        }
+        Change(items => [.. items.Select(i => i.Bill.Key == bill.Key ? i with { Details = details } : i)]);
     }
 
     /// <summary>Deletes the saved copy and remembers not to download it again.</summary>
@@ -209,7 +237,7 @@ public sealed partial class BillArchive(MeralcoApi api, string dir)
         lock (_lock)
         {
             return [.. (Index()["bills"] as JsonArray ?? []).Where(n => BillEntry.From(n) is not null)
-                .Select(n => new ArchivedBill(BillEntry.From(n)!, Json.Flag(n!["listed"]), Json.Flag(n["older"]), Json.Flag(n["deleted"])))];
+                .Select(n => new ArchivedBill(BillEntry.From(n)!, Json.Flag(n!["listed"]), Json.Flag(n["older"]), Json.Flag(n["deleted"]), n["details"]?.DeepClone() as JsonObject))];
         }
     }
 
@@ -222,6 +250,7 @@ public sealed partial class BillArchive(MeralcoApi api, string dir)
                 {
                     var o = i.Bill.ToJson();
                     (o["listed"], o["older"], o["deleted"]) = (i.Listed, i.Older, i.Deleted);
+                    o["details"] = i.Details?.DeepClone();
                     return (JsonNode?)o;
                 })]);
             PrivateFile.WriteJson(_indexPath, Index());

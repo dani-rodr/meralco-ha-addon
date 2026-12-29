@@ -7,11 +7,17 @@ addEventListener('unhandledrejection', e => report(e.reason?.message ?? e.reason
 const $ = id => document.getElementById(id);
 const peso = n => n == null ? '–' : new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(n);
 const date = s => s ? new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(s)) : '–';
+const period = (from, to) => {
+  const day = new Intl.DateTimeFormat('en-PH', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(from));
+  return `${from.slice(0, 4) === to.slice(0, 4) ? day : date(from)} to ${date(to)}`;
+};
+const moment = s => s ? new Date(s).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }) : '–';
 const kwh = n => n == null ? '–' : `${n.toLocaleString('en-PH')} kWh`;
 const active = ['Starting', 'WaitingForUser', 'Finishing'];
 const loginText = { Starting: 'Opening the browser…', WaitingForUser: 'Sign in below', Finishing: 'Signed in. Finishing up, please wait…' };
 
-let rfb = null, timer = null, connecting = false, viewer = null, failures = 0, open = null, listed = '';
+let rfb = null, timer = null, connecting = false, viewer = null, failures = 0, open = null, listed = '', status = null, month = null;
+const openYears = new Set();
 
 const post = path => fetch(path, { method: 'POST' });
 
@@ -25,7 +31,8 @@ function rows(list, entries) {
 }
 
 function show(s) {
-  const busy = active.includes(s.login), b = s.state;
+  status = s;
+  const busy = active.includes(s.login);
   if (busy && open) closeBill();
   $('home').hidden = busy || open !== null;
   $('viewer').hidden = busy || open === null;
@@ -42,24 +49,53 @@ function show(s) {
   $('start').className = s.signedIn ? 'quiet' : '';
   $('signout').hidden = !s.signedIn && !s.remembered;
   $('refresh').hidden = !s.signedIn;
+  $('signin-help').hidden = s.signedIn;
+
+  rows($('checks'), s.state.last_update == null ? [] : [['Last checked', moment(s.state.last_update)], ['Next check', moment(s.nextCheck)]]);
 
   listBills(s.bills, s.deletedBills);
-  $('bill').hidden = b.last_update == null;
-  if (b.last_update == null) return;
-  $('amount').textContent = peso(b.amount_due);
-  $('due').textContent = b.amount_due === 0 ? 'Nothing to pay right now' : `Due ${date(b.due_date)}`;
+  showMonth(s);
+}
+
+function showMonth(s) {
+  const at = Math.max(0, s.bills.findIndex(b => b.key === month)), b = s.bills[at], now = s.state;
+  $('older').hidden = $('newer').hidden = s.bills.length < 2;
+  $('older').disabled = at >= s.bills.length - 1;
+  $('newer').disabled = at === 0;
+  const title = b ? monthName(b) : 'Meralco Bill';
+  if ($('month').textContent !== title) $('month').textContent = title;
+  $('bill').hidden = !b && now.last_update == null;
+  if ($('bill').hidden) return;
+
+  const latest = at === 0;
+  // Before its PDF is read, a bill only has the figures from Meralco's usage history.
+  const v = b?.details?.values ?? (latest ? now : { consumption: b.kwh, electricity_cost: b.amount });
+  const charges = Object.entries(b?.details?.charges ?? (latest ? s.charges : {}));
+  $('amount-label').textContent = latest ? 'Amount due now' : 'Bill amount';
+  $('amount').textContent = peso(latest ? now.amount_due : v.bill_amount);
+  $('due').textContent = !latest ? (v.due_date ? `Was due ${date(v.due_date)}` : '')
+    : now.amount_due === 0 ? 'Nothing to pay right now' : `Due ${date(now.due_date)}`;
   rows($('facts'), [
-    ['Latest bill', peso(b.bill_amount)],
-    ['Electricity cost before credits', peso(b.electricity_cost)],
-    ['Credits applied', peso(b.applied_credits)],
-    ['Consumption', kwh(b.consumption)],
-    ['Rate', b.rate == null ? '–' : `${peso(b.rate)} per kWh`],
-    ['Billing period', `${date(b.period_start)} to ${date(b.period_end)}`],
-    ['Next meter reading', date(b.next_reading_date)],
-    ['Next check', s.nextCheck ? new Date(s.nextCheck).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }) : '–'],
-    ['Last checked', new Date(b.last_update).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' })],
-  ]);
-  rows($('charges'), Object.entries(s.charges).map(([k, v]) => [k.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase()), peso(v)]));
+    ['Bill amount', latest && v.bill_amount != null && peso(v.bill_amount)],
+    ['Before credits', v.applied_credits !== 0 && v.electricity_cost != null && peso(v.electricity_cost)],
+    ['Credits', v.applied_credits && peso(v.applied_credits)],
+    ['Usage', v.consumption != null && kwh(v.consumption)],
+    ['Rate', v.rate != null && `${peso(v.rate)} per kWh`],
+    ['Meter', v.meter_reading != null && v.previous_reading != null && `${v.previous_reading.toLocaleString('en-PH')} to ${v.meter_reading.toLocaleString('en-PH')}`],
+    ['Period', v.period_start && v.period_end && period(v.period_start, v.period_end)],
+    ['Bill date', v.bill_date && date(v.bill_date)],
+    ['Next reading', latest && v.next_reading_date && date(v.next_reading_date)],
+  ].filter(([, value]) => value));
+  $('incomplete').hidden = !b?.details || b.details.complete === true;
+  $('charges-box').hidden = charges.length === 0;
+  rows($('charges'), charges.map(([k, n]) => [k.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase()), peso(n)]));
+  $('view-pdf').hidden = !b;
+}
+
+function step(by) {
+  const at = Math.max(0, status.bills.findIndex(b => b.key === month));
+  month = status.bills[at + by]?.key ?? month;
+  showMonth(status);
 }
 
 const monthName = b => new Intl.DateTimeFormat('en-PH', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(Date.UTC(b.year, b.month - 1)) + (b.replacement ? ' (replacement)' : '');
@@ -81,14 +117,25 @@ function listBills(bills, deleted) {
     item.append(button);
     return item;
   }));
-  $('bill-list').replaceChildren(...bills.map(b => {
-    const item = document.createElement('li'), button = document.createElement('button'), use = document.createElement('span');
-    button.className = 'row';
-    button.append(monthName(b), use);
-    use.textContent = b.kwh ? kwh(b.kwh) : '';
-    button.onclick = () => openBill(b);
-    item.append(button);
-    return item;
+  const years = new Map();
+  for (const b of bills) years.set(b.year, [...(years.get(b.year) ?? []), b]);
+  $('years').replaceChildren(...[...years].map(([year, own]) => {
+    const box = document.createElement('details'), title = document.createElement('summary'), count = document.createElement('span'), list = document.createElement('ul');
+    count.textContent = ` ${own.length} ${own.length === 1 ? 'bill' : 'bills'}`;
+    title.append(String(year), count);
+    list.append(...own.map(b => {
+      const item = document.createElement('li'), button = document.createElement('button'), use = document.createElement('span');
+      button.className = 'row';
+      button.append(monthName(b), use);
+      use.textContent = b.kwh ? kwh(b.kwh) : '';
+      button.onclick = () => { month = b.key; showMonth(status); scrollTo(0, 0); };
+      item.append(button);
+      return item;
+    }));
+    box.open = openYears.has(year);
+    box.ontoggle = () => box.open ? openYears.add(year) : openYears.delete(year);
+    box.append(title, list);
+    return box;
   }));
 }
 
@@ -219,6 +266,9 @@ async function press(button, path) {
   poll();
 }
 
+$('older').onclick = () => step(1);
+$('newer').onclick = () => step(-1);
+$('view-pdf').onclick = () => openBill(status.bills.find(b => b.key === month) ?? status.bills[0]);
 $('delete').onclick = () => askDelete(true);
 $('delete-no').onclick = () => askDelete(false);
 $('delete-yes').onclick = async () => {

@@ -62,7 +62,7 @@ using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
 var ha = new HaClient(http, runtime, options);
 var api = new MeralcoApi(http, runtime.ApiBase, new SessionStore(Path.Combine(runtime.DataDir, "session.json")), TimeProvider.System);
 
-var archive = new BillArchive(api, Path.Combine(runtime.DataDir, "bills"));
+var archive = new BillArchive(api, Path.Combine(runtime.DataDir, "bills"), BillPdfReader.ReadAsync);
 BillPoller? poller = null;
 using var mqtt = new MqttPublisher(ha.MqttBrokerAsync, options.MqttTopicPrefix, version, () => poller?.RefreshNow());
 poller = new BillPoller(api, options, ha, mqtt.SetAsync, BillPdfReader.ReadAsync, Path.Combine(runtime.DataDir, "state.json"), TimeProvider.System,

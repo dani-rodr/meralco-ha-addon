@@ -188,7 +188,7 @@ public sealed class BillPoller(
                     Log.Warn($"the bill PDF was only partly understood: {string.Join("; ", problems)}");
                 }
                 Apply(bill, state);
-                charges = new JsonObject(bill.Charges.Select(c => KeyValuePair.Create(c.Key, (JsonNode?)c.Value)));
+                charges = bill.ChargesJson();
                 if (latest.PdfId != pdfId)
                 {
                     // On the very first run nobody knows when the current bill appeared.
@@ -274,20 +274,9 @@ public sealed class BillPoller(
 
     private static void Apply(BillPdf b, JsonObject state)
     {
-        state["bill_amount"] = b.AmountToPay;
-        state["electricity_cost"] = b.ElectricityCost;
-        state["applied_credits"] = b.Charges.Count == 0 ? null : b.AppliedCredits;
-        state["consumption"] = b.ConsumptionKwh;
-        state["rate"] = b.RatePerKwh;
-        state["meter_reading"] = b.CurrentReading;
-        state["previous_reading"] = b.PreviousReading;
-        state["bill_date"] = Iso(b.BillDate);
-        state["period_start"] = Iso(b.PeriodStart);
-        state["period_end"] = Iso(b.PeriodEnd);
-        state["next_reading_date"] = Iso(b.NextReadingDate);
-        if (b.DueDate is not null)
+        foreach (var (name, value) in b.Values().Where(v => v.Key != "due_date" || v.Value is not null).ToList())
         {
-            state["due_date"] = Iso(b.DueDate);
+            state[name] = value?.DeepClone();
         }
     }
 

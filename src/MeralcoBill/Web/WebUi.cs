@@ -110,6 +110,7 @@ public static class WebUi
             ["kwh"] = b.Kwh,
             ["amount"] = b.Amount,
             ["saved"] = archive.IsSaved(b),
+            ["details"] = archive.Details(b),
         };
 
         async Task<IResult> BillAsync(HttpContext ctx, string key, Func<BillEntry, string, CancellationToken, Task<IResult>> answer)

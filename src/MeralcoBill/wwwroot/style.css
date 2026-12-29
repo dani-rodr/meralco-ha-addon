@@ -13,7 +13,7 @@ section { background: var(--card); border: 1px solid var(--line); border-radius:
 .label, .sub, dt { color: var(--soft); }
 .label { margin: 0; }
 .amount { font-size: 2.75rem; line-height: 1.1; font-weight: 650; margin: 0; font-variant-numeric: tabular-nums; }
-dl { display: grid; grid-template-columns: 1fr auto; gap: .5rem 1rem; margin: 1rem 0; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: .5rem 1rem; margin: 1rem 0; }
 dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 summary { cursor: pointer; padding: .5rem 0; }
 button { font: inherit; font-weight: 600; min-height: 44px; padding: .5rem 1.1rem; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); cursor: pointer; }
@@ -28,8 +28,8 @@ button:disabled { opacity: .5; cursor: default; }
 .keys { display: flex; gap: .5rem; margin: .5rem 0; }
 .keys button { flex: 1; }
 #screen { width: 100%; aspect-ratio: 540 / 960; background: #000; border-radius: 8px; overflow: hidden; }
-#bill-list { list-style: none; margin: .5rem 0 0; padding: 0; }
-#bill-list li + li { border-top: 1px solid var(--line); }
+#bills ul { list-style: none; margin: 0; padding: 0; }
+#bills li + li { border-top: 1px solid var(--line); }
 button.row { display: flex; justify-content: space-between; gap: 1rem; width: 100%; padding: .75rem 0; border: 0; border-radius: 0; background: none; color: var(--ink); font-weight: 500; text-align: left; }
 button.row span { color: var(--soft); font-weight: 400; font-variant-numeric: tabular-nums; }
 a.button { display: inline-flex; align-items: center; min-height: 44px; padding: .5rem 1.1rem; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); font-weight: 600; text-decoration: none; }
@@ -42,8 +42,15 @@ a.button { display: inline-flex; align-items: center; min-height: 44px; padding:
 #pages.zoomed img { width: 250%; max-width: none; cursor: zoom-out; }
 #bills h2 { margin-bottom: 0; }
 #deleted { margin-top: 1rem; }
-#deleted ul { list-style: none; margin: 0; padding: 0; }
 #delete-bill { margin: 1rem 0 2rem; }
 button.danger { background: #b3261e; color: #fff; }
 button.quiet.danger { background: none; color: #b3261e; }
 @media (prefers-color-scheme: dark) { button.quiet.danger { color: #f2b8b5; } }
+#months h1 { flex: 1; text-align: center; }
+button.arrow { width: 48px; padding: 0; font-size: 1.5rem; line-height: 1; }
+#years details + details, #deleted { border-top: 1px solid var(--line); margin: 0; }
+#years summary, #deleted summary { padding: .75rem 0; font-weight: 600; }
+#years summary span { color: var(--soft); font-weight: 400; }
+#bills ul { padding-left: 1.1rem; }
+#checks:empty { display: none; }
+#signin button { margin-top: .25rem; }

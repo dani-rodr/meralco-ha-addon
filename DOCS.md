@@ -108,7 +108,9 @@ triggers:
 
 ## Bills
 
-The add-on saves every bill PDF that My Meralco offers, and each new one as it arrives. Saved bills stay on the add-on page after Meralco drops them. Tap one to read it, tap a page to zoom, or use **Save PDF**.
+The add-on saves every bill PDF that My Meralco offers, and each new one as it arrives. Saved bills stay on the add-on page after Meralco drops them. Use the arrows beside the month, or pick one under **All bills**, to see its figures. **View PDF** opens the bill itself: tap a page to zoom, or use **Save PDF**.
+
+The figures come from the bill PDFs. Only the amount due now and the daily and monthly averages come from Meralco's app data.
 
 **Delete this bill** is under its last page. A deleted bill is not downloaded again by itself; while Meralco still has it, you can get it back under **Deleted**.
 

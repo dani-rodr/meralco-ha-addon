@@ -111,8 +111,10 @@ public class BillTests
         store.Save(Helpers.Session(Helpers.Now.AddDays(1)));
         var api = new MeralcoApi(new HttpClient(http), Helpers.Api, store, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(Helpers.Now));
         var dir = Helpers.TempFile("bills");
-        return (new BillArchive(api, dir) { Pause = TimeSpan.Zero }, api, http, dir);
+        return (new BillArchive(api, dir, ReadPdf) { Pause = TimeSpan.Zero }, api, http, dir);
     }
+
+    private static Task<BillPdf> ReadPdf(byte[] pdf, CancellationToken ct) => Task.FromResult(Fixture());
 
     private static BillEntry Entry(string id, int month) => new(id, 2026, month, false, 100m + month, null);
 
@@ -127,11 +129,14 @@ public class BillTests
         await archive.SyncAsync(ct);
         Assert.Equal([true, true, false], archive.Bills.Select(archive.IsSaved));
         Assert.Equal(3, Directory.GetFiles(dir).Length); // two bills and the index
+        Assert.Equal((1125m, 2000m), ((decimal)archive.Details(archive.Bills[0])!["values"]!["bill_amount"]!, (decimal)archive.Details(archive.Bills[0])!["charges"]!["generation"]!));
+        Assert.Null(archive.Details(archive.Bills[2]));
 
         archive.Update([Entry("d", 4) with { Kwh = null }, Entry("c", 3) with { Kwh = null }], "111");
         await api.SignOutAsync(ct);
-        archive = new BillArchive(api, dir); // a restart
+        archive = new BillArchive(api, dir, ReadPdf); // a restart
         Assert.Equal(["d", "c", "../../evil"], archive.Bills.Select(b => b.PdfId));
+        Assert.NotNull(archive.Details(archive.Bills[1]));
         Assert.Equal(103m, archive.Bills[1].Kwh); // Meralco's usage history only goes back so far
         await archive.FileAsync(archive.Bills[2], ct);
         Assert.Equal(3, Downloads(http));
