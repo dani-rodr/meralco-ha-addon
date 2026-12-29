@@ -10,7 +10,7 @@ namespace MeralcoBill.Polling;
 /// <summary>Checks My Meralco on a schedule (or on request), and publishes what it finds.</summary>
 public sealed class BillPoller(
     MeralcoApi api, AddonOptions options, HaClient ha, Func<string, string, CancellationToken, Task> publish,
-    Func<byte[], CancellationToken, Task<BillPdf>> readPdf, string statePath, TimeProvider time, MeterTracker? meter = null)
+    Func<byte[], CancellationToken, Task<BillPdf>> readPdf, string statePath, TimeProvider time, MeterTracker? meter = null, BillArchive? archive = null)
 {
     private static readonly TimeSpan RetryAfterError = TimeSpan.FromMinutes(30);
     // Meralco revokes a session that is left alone after its short access token ran out, although the refresh token
@@ -26,7 +26,6 @@ public sealed class BillPoller(
 
     /// <summary>The values last published, for the add-on page.</summary>
     public JsonObject State => _saved["state"] as JsonObject ?? [];
-    public IReadOnlyList<BillEntry> Bills => [.. (_saved["bills"] as JsonArray ?? []).Select(BillEntry.From).OfType<BillEntry>()];
     public JsonObject Charges => _saved["charges"] as JsonObject ?? [];
     public string? Problem { get; private set; }
     public bool SignInNeeded => _signInNeeded == true;
@@ -55,6 +54,10 @@ public sealed class BillPoller(
             NextCheck = ok ? NextScheduled(now) : now + RetryAfterError;
             var renewAt = NextRenewal(now);
             await TrackMeterAsync(ct);
+            if (ok && archive is not null && !SignInNeeded)
+            {
+                await archive.SyncAsync(ct);
+            }
             while (NextCheck > time.GetUtcNow())
             {
                 var left = NextCheck.Value - time.GetUtcNow();
@@ -161,10 +164,10 @@ public sealed class BillPoller(
             state["due_date"] = Iso(summary.DueDate);
         }
 
-        IReadOnlyList<MonthUse> history = [.. Bills.Select(b => new MonthUse(b.Year, b.Month, b.Kwh, b.Amount))];
+        IReadOnlyList<MonthUse> history = [];
         if (await ConsumptionAsync(summary, ct) is { } use)
         {
-            history = use.History.Count > 0 ? use.History : history;
+            history = use.History;
             state["daily_consumption"] = use.DailyKwh;
             state["daily_cost"] = use.DailyCost;
             state["monthly_consumption"] = use.MonthlyKwh;
@@ -220,11 +223,11 @@ public sealed class BillPoller(
             ["reminded_on"] = remindedOn,
             ["state"] = state,
             ["charges"] = charges,
-            ["bills"] = new JsonArray([.. BillEntry.List(summary.Files, history).Select(b => (JsonNode?)b.ToJson())]),
         };
         PrivateFile.WriteJson(statePath, _saved);
         await PublishAsync(ct);
         Log.Info("bill data updated");
+        archive?.Update(BillEntry.List(summary.Files, history), summary.ServiceId);
 
         if (tellNewBill)
         {

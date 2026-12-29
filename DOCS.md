@@ -108,11 +108,13 @@ triggers:
 
 ## Bills
 
-The add-on page lists the bills My Meralco still has. Tap one to read it, tap a page to zoom, or use **Save PDF**. A bill is downloaded the first time you open it.
+The add-on saves every bill PDF that My Meralco offers, and each new one as it arrives. Saved bills stay on the add-on page after Meralco drops them. Tap one to read it, tap a page to zoom, or use **Save PDF**.
+
+**Delete this bill** is under its last page. A deleted bill is not downloaded again by itself; while Meralco still has it, you can get it back under **Deleted**.
 
 ## Privacy
 
 - The session and the last values are kept in the add-on's private `/data` folder. They are included in Home Assistant backups, so treat those as private.
-- Bills you open are kept in `/data/bills`, so they open again without a sign-in. They are left out of backups, and **Forget this sign-in** deletes them.
+- Saved bills are in `/data/bills`. They show your name, address and account number, and they **are** included in Home Assistant backups, because Meralco may not keep old ones. **Forget this sign-in** does not delete them.
 - The browser and its profile are deleted when the sign-in window closes, unless `remember_browser` is on. Then your Google login stays in `/data/browser`, where anyone with full access to the server could use it. It is left out of backups. **Forget this sign-in**, or turning the option off, deletes it.
 - Account numbers, names and tokens are never logged or published over MQTT.

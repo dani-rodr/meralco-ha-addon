@@ -61,10 +61,8 @@ public static class WebUi
             ["nextCheck"] = poller.NextCheck?.ToString("O"),
             ["state"] = poller.State.DeepClone(),
             ["charges"] = poller.Charges.DeepClone(),
-            ["bills"] = new JsonArray([.. poller.Bills.Select(b => (JsonNode?)new JsonObject
-            {
-                ["key"] = b.Key, ["year"] = b.Year, ["month"] = b.Month, ["replacement"] = b.Replacement, ["kwh"] = b.Kwh, ["amount"] = b.Amount,
-            })]),
+            ["bills"] = new JsonArray([.. archive.Bills.Select(b => (JsonNode?)ToJson(b))]),
+            ["deletedBills"] = new JsonArray([.. archive.Deleted.Select(b => (JsonNode?)ToJson(b))]),
         }.ToJsonString(), "application/json"));
         app.MapGet("/api/bills/{key}", (string key, HttpContext ctx) => BillAsync(ctx, key, async (_, pdf, ct) =>
             Results.Text(new JsonObject { ["pages"] = await BillArchive.PagesAsync(pdf, ct) }.ToJsonString(), "application/json")));
@@ -72,10 +70,26 @@ public static class WebUi
             Results.Bytes(await BillArchive.PictureAsync(pdf, page, ct), "image/png")));
         app.MapGet("/api/bills/{key}/pdf", (string key, HttpContext ctx) => BillAsync(ctx, key, (bill, pdf, _) =>
             Task.FromResult(Results.File(Path.GetFullPath(pdf), "application/pdf", $"Meralco {bill.Year}-{bill.Month:00}{(bill.Replacement ? " replacement" : "")}.pdf"))));
+        app.MapPost("/api/bills/{key}/delete", async (string key) =>
+        {
+            if (archive.Bills.FirstOrDefault(b => b.Key == key) is { } bill)
+            {
+                await archive.DeleteAsync(bill);
+            }
+            return Results.NoContent();
+        });
+        app.MapPost("/api/bills/{key}/restore", (string key) =>
+        {
+            if (archive.Deleted.FirstOrDefault(b => b.Key == key) is { } bill)
+            {
+                archive.Restore(bill);
+            }
+            return Results.NoContent();
+        });
         app.MapPost("/api/login/start", () => { login.Start(); return Results.NoContent(); });
         app.MapPost("/api/login/stop", async () => { await login.StopAsync(); return Results.NoContent(); });
         app.MapPost("/api/refresh", () => { poller.RefreshNow(); return Results.NoContent(); });
-        app.MapPost("/api/signout", async (CancellationToken ct) => { await login.ForgetAsync(); await api.SignOutAsync(ct); await archive.ClearAsync(); poller.RefreshNow(); return Results.NoContent(); });
+        app.MapPost("/api/signout", async (CancellationToken ct) => { await login.ForgetAsync(); await api.SignOutAsync(ct); poller.RefreshNow(); return Results.NoContent(); });
         app.MapPost("/api/page-error", async (HttpRequest request, CancellationToken ct) =>
         {
             var buffer = new byte[300];
@@ -87,12 +101,23 @@ public static class WebUi
         app.Map("/vnc", VncAsync);
         return app;
 
+        JsonObject ToJson(BillEntry b) => new()
+        {
+            ["key"] = b.Key,
+            ["year"] = b.Year,
+            ["month"] = b.Month,
+            ["replacement"] = b.Replacement,
+            ["kwh"] = b.Kwh,
+            ["amount"] = b.Amount,
+            ["saved"] = archive.IsSaved(b),
+        };
+
         async Task<IResult> BillAsync(HttpContext ctx, string key, Func<BillEntry, string, CancellationToken, Task<IResult>> answer)
         {
             ctx.Response.Headers.CacheControl = "no-store";
-            if (poller.Bills.FirstOrDefault(b => b.Key == key) is not { } bill)
+            if (archive.Bills.FirstOrDefault(b => b.Key == key) is not { } bill)
             {
-                return Results.Text("This bill is no longer in Meralco's list.", statusCode: StatusCodes.Status404NotFound);
+                return Results.Text("This bill is not in the archive.", statusCode: StatusCodes.Status404NotFound);
             }
             try
             {

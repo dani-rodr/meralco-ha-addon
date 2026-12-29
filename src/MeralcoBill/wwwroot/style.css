@@ -40,3 +40,10 @@ a.button { display: inline-flex; align-items: center; min-height: 44px; padding:
 #pages { overflow-x: auto; }
 #pages img { display: block; width: 100%; min-height: 8rem; margin-bottom: 1rem; background: #fff; cursor: zoom-in; }
 #pages.zoomed img { width: 250%; max-width: none; cursor: zoom-out; }
+#bills h2 { margin-bottom: 0; }
+#deleted { margin-top: 1rem; }
+#deleted ul { list-style: none; margin: 0; padding: 0; }
+#delete-bill { margin: 1rem 0 2rem; }
+button.danger { background: #b3261e; color: #fff; }
+button.quiet.danger { background: none; color: #b3261e; }
+@media (prefers-color-scheme: dark) { button.quiet.danger { color: #f2b8b5; } }

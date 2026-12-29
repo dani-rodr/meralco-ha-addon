@@ -96,26 +96,85 @@ public class BillTests
         Assert.DoesNotContain(bills, b => b.Key.Contains(b.PdfId, StringComparison.Ordinal) && b.Key.Length < 16);
     }
 
-    [Fact]
-    public async Task Downloads_a_bill_once_and_opens_it_again_while_signed_out()
+    /// <summary>Meralco with some bills, of which "gone" always fails, and a list of paid bills in pages.</summary>
+    private static (BillArchive Archive, MeralcoApi Api, FakeHttp Http, string Dir) Archive(params string[] paidPages)
     {
-        var ct = TestContext.Current.CancellationToken;
         var pdf = Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes("%PDF" + new string('x', 200)));
-        var http = new FakeHttp(_ => (System.Net.HttpStatusCode.OK, $$"""{"result":"{{pdf}}"}"""));
+        var http = new FakeHttp(r => r.RequestUri!.AbsolutePath switch
+        {
+            "/production/bill/pdf/gone" => (System.Net.HttpStatusCode.NotFound, "{}"),
+            "/production/bill/sin/111/paid" => paidPages.Length == 0 ? (System.Net.HttpStatusCode.NotFound, "{}")
+                : (System.Net.HttpStatusCode.OK, $$"""{"result":[{{paidPages.ElementAtOrDefault(int.Parse(System.Web.HttpUtility.ParseQueryString(r.RequestUri.Query)["offset"]!) / 20)}}]}"""),
+            _ => (System.Net.HttpStatusCode.OK, $$"""{"result":"{{pdf}}"}"""),
+        });
         var store = new SessionStore(Helpers.TempFile("session.json"));
         store.Save(Helpers.Session(Helpers.Now.AddDays(1)));
         var api = new MeralcoApi(new HttpClient(http), Helpers.Api, store, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(Helpers.Now));
-        var archive = new BillArchive(api, Helpers.TempFile("bills"));
-        var bill = new BillEntry("../../evil", 2026, 4, false, null, null);
+        var dir = Helpers.TempFile("bills");
+        return (new BillArchive(api, dir) { Pause = TimeSpan.Zero }, api, http, dir);
+    }
 
-        var path = await archive.FileAsync(bill, ct);
-        Assert.Equal($"{bill.Key}.pdf", Path.GetFileName(path));
+    private static BillEntry Entry(string id, int month) => new(id, 2026, month, false, 100m + month, null);
+
+    private static int Downloads(FakeHttp http) => http.Requests.Count(r => r.RequestUri!.AbsolutePath.Contains("/pdf/", StringComparison.Ordinal));
+
+    [Fact]
+    public async Task Saves_every_bill_and_keeps_them_after_meralco_drops_them()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (archive, api, http, dir) = Archive();
+        archive.Update([Entry("c", 3), Entry("../../evil", 2), Entry("gone", 1)], "111");
+        await archive.SyncAsync(ct);
+        Assert.Equal([true, true, false], archive.Bills.Select(archive.IsSaved));
+        Assert.Equal(3, Directory.GetFiles(dir).Length); // two bills and the index
+
+        archive.Update([Entry("d", 4) with { Kwh = null }, Entry("c", 3) with { Kwh = null }], "111");
         await api.SignOutAsync(ct);
-        Assert.Equal(path, await archive.FileAsync(bill, ct));
-        Assert.Single(http.Requests);
+        archive = new BillArchive(api, dir); // a restart
+        Assert.Equal(["d", "c", "../../evil"], archive.Bills.Select(b => b.PdfId));
+        Assert.Equal(103m, archive.Bills[1].Kwh); // Meralco's usage history only goes back so far
+        await archive.FileAsync(archive.Bills[2], ct);
+        Assert.Equal(3, Downloads(http));
+        await Assert.ThrowsAsync<SignInNeededException>(() => archive.FileAsync(archive.Bills[0], ct));
+    }
 
-        await archive.ClearAsync();
-        Assert.False(File.Exists(path));
-        await Assert.ThrowsAsync<SignInNeededException>(() => archive.FileAsync(bill, ct));
+    [Fact]
+    public async Task A_deleted_bill_stays_deleted_until_asked_for()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (archive, _, http, _) = Archive();
+        archive.Update([Entry("b", 2), Entry("a", 1)], "111");
+        await archive.SyncAsync(ct);
+        var (b, a) = (archive.Bills[0], archive.Bills[1]);
+
+        await archive.DeleteAsync(b);
+        archive.Update([Entry("b", 2)], "111");
+        await archive.SyncAsync(ct);
+        Assert.Equal(["a"], archive.Bills.Select(x => x.PdfId));
+        Assert.Equal(["b"], archive.Deleted.Select(x => x.PdfId));
+        Assert.Equal(2, Downloads(http));
+
+        archive.Restore(b);
+        await archive.SyncAsync(ct);
+        Assert.True(archive.IsSaved(b));
+
+        await archive.DeleteAsync(a); // Meralco no longer has this one
+        Assert.False(archive.IsSaved(a));
+        Assert.Empty(archive.Deleted);
+    }
+
+    [Fact]
+    public async Task Finds_older_paid_bills_once()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        static string Paid(string id, string month, int year) => $$"""{"pdf_id":"{{id}}","Month":"{{month}}","Year":{{year}}}""";
+        var (archive, _, http, _) = Archive(Paid("other-id-same-month", "Jan", 2026), $"{Paid("o1", "Nov", 2025)},{Paid("o2", "Oct", 2025)}", "");
+        archive.Update([Entry("a", 1)], "111");
+        await archive.SyncAsync(ct);
+        archive.Update([Entry("a", 1)], "111");
+        await archive.SyncAsync(ct);
+        Assert.Equal(["a", "o1", "o2"], archive.Bills.Select(b => b.PdfId));
+        Assert.All(archive.Bills, b => Assert.True(archive.IsSaved(b)));
+        Assert.Equal(3, http.Requests.Count(r => r.RequestUri!.AbsolutePath.EndsWith("/paid", StringComparison.Ordinal)));
     }
 }

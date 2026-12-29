@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.9
+
+- Keep every bill: all PDFs are downloaded by themselves and stay after Meralco drops them from its list. They are now included in Home Assistant backups.
+- Look once for bills older than Meralco's list.
+- Delete a bill from its page. It is not downloaded again unless you ask for it.
+- **Forget this sign-in** no longer deletes saved bills.
+
 ## 0.1.8
 
 - List your bills on the add-on page and open them there, with zoom and a PDF download. A bill you opened before also opens while signed out.

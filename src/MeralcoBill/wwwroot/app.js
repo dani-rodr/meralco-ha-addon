@@ -43,7 +43,7 @@ function show(s) {
   $('signout').hidden = !s.signedIn && !s.remembered;
   $('refresh').hidden = !s.signedIn;
 
-  listBills(s.bills);
+  listBills(s.bills, s.deletedBills);
   $('bill').hidden = b.last_update == null;
   if (b.last_update == null) return;
   $('amount').textContent = peso(b.amount_due);
@@ -64,11 +64,23 @@ function show(s) {
 
 const monthName = b => new Intl.DateTimeFormat('en-PH', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(Date.UTC(b.year, b.month - 1)) + (b.replacement ? ' (replacement)' : '');
 
-function listBills(bills) {
-  $('bills').hidden = bills.length === 0;
-  const now = JSON.stringify(bills);
+function listBills(bills, deleted) {
+  $('bills').hidden = bills.length + deleted.length === 0;
+  const now = JSON.stringify([bills, deleted]);
   if (now === listed) return; // keep the focus where it is
   listed = now;
+  const saved = bills.filter(b => b.saved).length;
+  $('bill-count').textContent = saved === bills.length ? `${saved} saved on this server` : `${saved} of ${bills.length} saved so far. The rest download by themselves.`;
+  $('deleted').hidden = deleted.length === 0;
+  $('deleted-list').replaceChildren(...deleted.map(b => {
+    const item = document.createElement('li'), button = document.createElement('button'), what = document.createElement('span');
+    button.className = 'row';
+    button.append(monthName(b), what);
+    what.textContent = 'Download again';
+    button.onclick = async () => { await post(`api/bills/${b.key}/restore`); openBill(b); };
+    item.append(button);
+    return item;
+  }));
   $('bill-list').replaceChildren(...bills.map(b => {
     const item = document.createElement('li'), button = document.createElement('button'), use = document.createElement('span');
     button.className = 'row';
@@ -88,6 +100,8 @@ async function openBill(b) {
   $('viewer-title').textContent = monthName(b);
   $('viewer-status').textContent = 'Opening the bill…';
   $('save').hidden = true;
+  $('delete-bill').hidden = true;
+  askDelete(false);
   $('pages').replaceChildren();
   $('pages').classList.remove('zoomed');
   scrollTo(0, 0);
@@ -98,6 +112,8 @@ async function openBill(b) {
     if (open !== b.key) return;
     $('save').href = `api/bills/${b.key}/pdf`;
     $('save').hidden = false;
+    $('delete-text').textContent = `Delete ${monthName(b)} from this server? Meralco may not keep old bills, so you might not get it back.`;
+    $('delete-bill').hidden = false;
     $('viewer-status').textContent = 'Tap a page to zoom.';
     $('pages').replaceChildren(...Array.from({ length: pages }, (_, i) => {
       const img = document.createElement('img');
@@ -119,6 +135,12 @@ function zoom(e) {
   const now = e.target.getBoundingClientRect();
   pages.scrollLeft = x * now.width - pages.clientWidth / 2;
   scrollBy(0, now.top + y * now.height - e.clientY);
+}
+
+function askDelete(on) {
+  $('delete').hidden = on;
+  $('delete-ask').hidden = !on;
+  if (on) $('delete-no').focus();
 }
 
 function closeBill() {
@@ -197,6 +219,12 @@ async function press(button, path) {
   poll();
 }
 
+$('delete').onclick = () => askDelete(true);
+$('delete-no').onclick = () => askDelete(false);
+$('delete-yes').onclick = async () => {
+  const r = await post(`api/bills/${open}/delete`).catch(() => null);
+  if (r?.ok) { history.back(); poll(); } else $('delete-text').textContent = 'The bill could not be deleted. Try again.';
+};
 $('close-bill').onclick = () => history.back();
 addEventListener('popstate', () => { if (open) closeBill(); });
 $('start').onclick = e => {

@@ -23,7 +23,9 @@
     </section>
     <section id="bills" hidden>
       <h2>Bills</h2>
+      <p id="bill-count" class="sub"></p>
       <ul id="bill-list"></ul>
+      <details id="deleted" hidden><summary>Deleted</summary><ul id="deleted-list"></ul></details>
     </section>
     <section id="signin">
       <h2 id="signin-title">Sign in to My Meralco</h2>
@@ -41,6 +43,14 @@
     </header>
     <p id="viewer-status" role="status"></p>
     <div id="pages"></div>
+    <div id="delete-bill" hidden>
+      <button id="delete" class="quiet danger">Delete this bill</button>
+      <div id="delete-ask" hidden>
+        <p id="delete-text"></p>
+        <button id="delete-yes" class="danger">Delete</button>
+        <button id="delete-no" class="quiet">Keep</button>
+      </div>
+    </div>
   </main>
 
   <main id="login" hidden>

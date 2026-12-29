@@ -79,6 +79,9 @@ public sealed record BillSummary(string? AccountNumber, string? ServiceId, decim
         return null;
     }
 
+    /// <summary>Every bill PDF mentioned anywhere in an answer.</summary>
+    public static IReadOnlyList<BillFile> AllFiles(JsonNode? answer) => [.. Json.Objects(answer).Select(ToFile).OfType<BillFile>().DistinctBy(f => f.PdfId)];
+
     private static BillFile? ToFile(JsonObject o) =>
         Json.Text(o["pdf_id"]) is { } id && Json.Number(o["Year"] ?? o["year"]) is { } year && Dates.Month(Json.Text(o["Month"] ?? o["month"])) is { } month
             ? new BillFile(id, (int)year, month, Json.Flag(o["is_replacement_bill"]))

@@ -62,10 +62,11 @@ using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
 var ha = new HaClient(http, runtime, options);
 var api = new MeralcoApi(http, runtime.ApiBase, new SessionStore(Path.Combine(runtime.DataDir, "session.json")), TimeProvider.System);
 
+var archive = new BillArchive(api, Path.Combine(runtime.DataDir, "bills"));
 BillPoller? poller = null;
 using var mqtt = new MqttPublisher(ha.MqttBrokerAsync, options.MqttTopicPrefix, version, () => poller?.RefreshNow());
 poller = new BillPoller(api, options, ha, mqtt.SetAsync, BillPdfReader.ReadAsync, Path.Combine(runtime.DataDir, "state.json"), TimeProvider.System,
-    new MeterTracker(ha, options, Path.Combine(runtime.DataDir, "meter.json"), TimeProvider.System));
+    new MeterTracker(ha, options, Path.Combine(runtime.DataDir, "meter.json"), TimeProvider.System), archive);
 
 var login = new LoginBrowser(runtime, options.RememberBrowser, async (session, c) =>
 {
@@ -82,7 +83,7 @@ if (!options.RememberBrowser)
     await login.ForgetAsync(); // the option was turned off
 }
 
-await using var web = WebUi.Build(runtime, api, login, poller, new BillArchive(api, Path.Combine(runtime.DataDir, "bills")));
+await using var web = WebUi.Build(runtime, api, login, poller, archive);
 await web.StartAsync(ct);
 try
 {
