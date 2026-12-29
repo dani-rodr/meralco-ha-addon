@@ -32,6 +32,35 @@ public class BillTests
         Assert.Equal((new DateOnly(2026, 3, 13), new DateOnly(2026, 4, 12), new DateOnly(2026, 4, 15)), (b.PeriodStart, b.PeriodEnd, b.BillDate));
     }
 
+    private static string FixtureHtml(string from, string to)
+    {
+        var html = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "bill-bbox.html"));
+        Assert.Contains(from, html);
+        return html.Replace(from, to, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Reads_a_bill_issued_on_the_last_day_of_its_period()
+    {
+        static string Word(string text, int x, int y) => $"""<word xMin="{x}" yMin="{y}" xMax="{x + 19}" yMax="{y + 8}">{text}</word>""";
+        var values = "13 Mar 2026 to 12 Apr 2026 12 Apr 2026".Split(' ').Select((w, i) => Word(w, 40 + (i * 20), 20));
+        var b = BillPdfReader.Parse($"""<page width="595" height="842">{Word("Billing", 40, 5)}{Word("Period", 60, 5)}{Word("Bill", 180, 5)}{Word("Date", 200, 5)}{string.Concat(values)}""");
+        Assert.Equal((new DateOnly(2026, 3, 13), new DateOnly(2026, 4, 12)), (b.PeriodStart, b.BillDate));
+    }
+
+    [Fact]
+    public void Takes_a_charge_it_does_not_know_when_that_explains_the_total()
+    {
+        var b = BillPdfReader.Parse(FixtureHtml(">Lifeline<", ">Rebate<"));
+        Assert.Equal(4.95m, b.Charges["rebate"]);
+        Assert.Empty(b.Problems());
+
+        // The same line with a wrong amount explains nothing, so it is only named.
+        b = BillPdfReader.Parse(FixtureHtml(">Lifeline<", ">Rebate<").Replace(">4.95<", ">9.95<", StringComparison.Ordinal));
+        Assert.DoesNotContain("rebate", b.Charges.Keys);
+        Assert.Contains("off by 4.95 from the period total, unknown lines: rebate", Assert.Single(b.Problems()));
+    }
+
     [Fact]
     public void Says_so_when_the_numbers_do_not_add_up()
     {

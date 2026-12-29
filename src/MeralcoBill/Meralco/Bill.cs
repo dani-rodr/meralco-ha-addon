@@ -20,6 +20,9 @@ public sealed record BillPdf
     public decimal? PeriodCharges { get; init; }
     public IReadOnlyDictionary<string, decimal> Charges { get; init; } = new Dictionary<string, decimal>();
 
+    /// <summary>Names of printed charge lines that were left out because they did not explain the total.</summary>
+    public IReadOnlyList<string> OtherLines { get; init; } = [];
+
     /// <summary>Credits taken off this bill, as a positive number.</summary>
     public decimal AppliedCredits => -Charges.GetValueOrDefault("applied_credits");
 
@@ -59,7 +62,7 @@ public sealed record BillPdf
         }
         if (PeriodCharges is { } total && Charges.Count > 0 && Math.Abs(Charges.Values.Sum() - total) > 0.05m)
         {
-            problems.Add("the charges do not add up to the period total");
+            problems.Add($"the charges are off by {total - Charges.Values.Sum():0.00} from the period total{(OtherLines.Count > 0 ? $", unknown lines: {string.Join(", ", OtherLines)}" : "")}");
         }
         if (CurrentReading is { } cur && PreviousReading is { } prev && ConsumptionKwh is { } kwh && Math.Abs(cur - prev - kwh) > 1)
         {

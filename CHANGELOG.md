@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.11
+
+- Read older bills better: the bill date when it is the last day of the period, and charge lines that only some months have.
+
 ## 0.1.10
 
 - Browse your bills by month: arrows beside the month show that bill's amount, usage, rate, meter readings and charges, read from its PDF. **View PDF** opens it.

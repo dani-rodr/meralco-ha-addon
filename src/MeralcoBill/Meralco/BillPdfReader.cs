@@ -12,7 +12,7 @@ namespace MeralcoBill.Meralco;
 public static partial class BillPdfReader
 {
     /// <summary>Raise this when the reader changes, so the current bill is read again after an update.</summary>
-    public const int Version = 3;
+    public const int Version = 4;
 
     internal sealed record Word(string Text, double X0, double Y0, double X1, double Y1)
     {
@@ -61,10 +61,10 @@ public static partial class BillPdfReader
 
         var period = Below(lines, "Billing Period").Select(t => PeriodRegex().Match(t)).FirstOrDefault(m => m.Success);
         var periodEnd = Dates.Parse(period?.Groups[2].Value);
-        // The billing period is printed so close to the bill date that both can read as one text. Every other date
-        // on the bill comes after the period, which tells them apart.
-        DateOnly? Date(string label) => Below(lines, label).SelectMany(t => DateRegex().Matches(t)).Select(m => Dates.Parse(m.Value))
-            .FirstOrDefault(d => d is not null && (periodEnd is null || d > periodEnd));
+        // The billing period is printed so close to the bill date that both can read as one text, so take the period out.
+        // No other date is before the period's end, but a bill can be issued on that same day.
+        DateOnly? Date(string label) => Below(lines, label).SelectMany(t => DateRegex().Matches(PeriodRegex().Replace(t, " "))).Select(m => Dates.Parse(m.Value))
+            .FirstOrDefault(d => d is not null && (periodEnd is null || d >= periodEnd));
 
         var charges = new Dictionary<string, decimal>();
         foreach (var (key, label) in ChargeLabels)
@@ -75,8 +75,24 @@ public static partial class BillPdfReader
                 charges[key] = key == "applied_credits" ? -Math.Abs(amount) : amount;
             }
         }
+        var periodCharges = Beside(lines, "Charges for this billing period").Select(Amount).FirstOrDefault(a => a is not null);
+        var others = OtherCharges(lines);
+        if (periodCharges is { } total && charges.Count > 0 && total - charges.Values.Sum() is var gap && Math.Abs(gap) > 0.05m)
+        {
+            // Some months have lines that are not in the list above. Only trust them when they make the bill add up.
+            var missing = others.Where(o => Math.Abs(o.Amount - gap) <= 0.05m).Take(1).ToList();
+            if (missing.Count == 0 && Math.Abs(others.Sum(o => o.Amount) - gap) <= 0.05m)
+            {
+                missing = others;
+            }
+            foreach (var (key, amount) in missing)
+            {
+                charges[key] = charges.GetValueOrDefault(key) + amount;
+            }
+        }
         return new BillPdf
         {
+            OtherLines = [.. others.Select(o => o.Key).Where(k => !charges.ContainsKey(k))],
             PeriodStart = Dates.Parse(period?.Groups[1].Value),
             PeriodEnd = periodEnd,
             BillDate = Date("Bill Date"),
@@ -87,9 +103,29 @@ public static partial class BillPdfReader
             ConsumptionKwh = Number("Actual Consumption"),
             RatePerKwh = Number("Your rate this month"),
             AmountToPay = Beside(lines, "Total Amount Due").Select(Amount).FirstOrDefault(a => a is not null),
-            PeriodCharges = Beside(lines, "Charges for this billing period").Select(Amount).FirstOrDefault(a => a is not null),
+            PeriodCharges = periodCharges,
             Charges = charges,
         };
+    }
+
+    /// <summary>Lines with an amount in the charges list whose name this reader does not know.</summary>
+    private static List<(string Key, decimal Amount)> OtherCharges(List<List<Word>> lines)
+    {
+        var found = new List<(string, decimal)>();
+        foreach (var (at, start, _) in Find(lines, "Charges for this billing period").Take(1))
+        {
+            var left = lines[at][start].X0 - 2;
+            foreach (var line in lines.Skip(at + 1).Select(l => l.Where(w => w.X0 >= left).ToList()).TakeWhile(l => !Join(l).StartsWith("Total", StringComparison.OrdinalIgnoreCase)))
+            {
+                var text = Join(line);
+                var name = NameRegex().Match(text).Value.Trim();
+                if (name.Length > 0 && Amount(text) is { } amount && !ChargeLabels.Any(c => text.StartsWith(c.Label, StringComparison.OrdinalIgnoreCase)))
+                {
+                    found.Add((SymbolsRegex().Replace(name.ToLowerInvariant(), "_").Trim('_'), amount));
+                }
+            }
+        }
+        return found;
     }
 
     private static List<Word> Words(string html)
@@ -195,6 +231,12 @@ public static partial class BillPdfReader
 
     [GeneratedRegex("""<page[^>]*height="(?<page>[\d.]+)"|<word xMin="(?<x0>[\d.-]+)" yMin="(?<y0>[\d.-]+)" xMax="(?<x1>[\d.-]+)" yMax="(?<y1>[\d.-]+)">(?<t>[^<]*)</word>""")]
     private static partial Regex TagRegex();
+
+    [GeneratedRegex(@"^[A-Za-z][A-Za-z ()/&.,'-]*")]
+    private static partial Regex NameRegex();
+
+    [GeneratedRegex("[^a-z]+")]
+    private static partial Regex SymbolsRegex();
 
     [GeneratedRegex(@"\d{1,2} [A-Za-z]{3} \d{4}")]
     private static partial Regex DateRegex();
