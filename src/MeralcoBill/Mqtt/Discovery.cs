@@ -9,7 +9,7 @@ public static class Discovery
     private const string Diagnostic = "diagnostic";
 
     private sealed record Sensor(string Key, string Name, string? Unit = null, string? DeviceClass = null, string? StateClass = null,
-        string? Icon = null, string? Category = null, int? Precision = null, string? LastReset = null, bool Attributes = false, bool Midnight = false);
+        string? Icon = null, string? Category = null, int? Precision = null, string? LastReset = null, string? Attributes = null, bool Midnight = false);
 
     private static readonly Sensor[] Sensors =
     [
@@ -17,9 +17,9 @@ public static class Discovery
         // Timestamps (midnight in Manila), because time triggers accept those and not date sensors.
         new("due_date", "Due date", DeviceClass: "timestamp", Icon: "mdi:calendar-alert", Midnight: true),
         new("bill_amount", "Bill amount", Money, "monetary", Precision: 2, Icon: "mdi:receipt-text"),
-        new("electricity_cost", "Electricity cost", Money, "monetary", "total", Precision: 2, LastReset: "period_start", Attributes: true),
+        new("electricity_cost", "Electricity cost", Money, "monetary", "total", Precision: 2, LastReset: "period_start", Attributes: "charges"),
         new("applied_credits", "Applied credits", Money, "monetary", Precision: 2),
-        new("consumption", "Consumption", "kWh", "energy", "total", LastReset: "period_start"),
+        new("consumption", "Consumption", "kWh", "energy", "total", LastReset: "period_start", Attributes: "bills"),
         new("rate", "Rate", "PHP/kWh", StateClass: "measurement", Icon: "mdi:flash", Precision: 2),
         new("meter_reading", "Meter reading", "kWh", "energy", "total_increasing", Icon: "mdi:counter"),
         new("bill_date", "Bill date", DeviceClass: "date"),
@@ -53,9 +53,9 @@ public static class Discovery
             {
                 p["last_reset_value_template"] = Midnight(s.LastReset);
             }
-            if (s.Attributes)
+            if (s.Attributes is { } attributes)
             {
-                p["json_attributes_topic"] = $"{prefix}/charges";
+                p["json_attributes_topic"] = $"{prefix}/{attributes}";
             }
             yield return ($"homeassistant/sensor/{prefix}/{s.Key}/config", p);
         }

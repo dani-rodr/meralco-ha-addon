@@ -49,7 +49,7 @@ public sealed partial class BillArchive(MeralcoApi api, string dir, Func<byte[],
 {
     /// <summary>Raise this when the search for older bills changes, so it runs once more.</summary>
     private const int OlderSearch = 1;
-    private const int OlderPage = 20, MaxOlderPages = 10;
+    private const int OlderPage = 20, MaxOlderPages = 10, MaxPeriods = 24;
     private readonly string _indexPath = Path.Combine(dir, "index.json");
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Lock _lock = new();
@@ -68,6 +68,19 @@ public sealed partial class BillArchive(MeralcoApi api, string dir, Func<byte[],
 
     /// <summary>What the bill's PDF says, or null when it was not read yet.</summary>
     public JsonObject? Details(BillEntry bill) => Items().FirstOrDefault(i => i.Bill.Key == bill.Key)?.Details;
+
+    /// <summary>The billing periods, oldest first: dates, kWh and cost, as read from the PDFs. Enough for a two-year graph.</summary>
+    public JsonArray Periods() =>
+        [.. Items().Where(i => !i.Deleted).OrderByDescending(i => i.Bill.Replacement).Select(i => i.Details?["values"])
+            .Where(v => Dates.Parse(Json.Text(v?["period_start"])) is not null && Dates.Parse(Json.Text(v?["period_end"])) is not null)
+            .DistinctBy(v => Json.Text(v!["period_end"])).OrderBy(v => Dates.Parse(Json.Text(v!["period_end"]))).TakeLast(MaxPeriods)
+            .Select(v => new JsonObject
+            {
+                ["start"] = Json.Text(v!["period_start"]),
+                ["end"] = Json.Text(v["period_end"]),
+                ["kwh"] = Json.Number(v["consumption"]),
+                ["cost"] = Json.Number(v["electricity_cost"]),
+            })];
 
     /// <summary>Takes over Meralco's current list. Bills that are no longer in it stay.</summary>
     public void Update(IReadOnlyList<BillEntry> current, string? serviceId)

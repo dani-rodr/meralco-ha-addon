@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.13
+
+- **Consumption** has a `bills` attribute with the dates, kWh and cost of your last 24 bills, for graphs by billing period.
+
 ## 0.1.12
 
 - Do not count the Subsidies subtotal, or an amount printed for two charges, twice.

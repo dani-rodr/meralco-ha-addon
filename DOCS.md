@@ -66,7 +66,7 @@ All on one MQTT device, **Meralco Bill**.
 | `sensor.meralco_bill_bill_amount` | "Please pay" on the latest bill |
 | `sensor.meralco_bill_electricity_cost` | Real cost before credits; every charge is an attribute |
 | `sensor.meralco_bill_applied_credits` | Credits taken off the bill |
-| `sensor.meralco_bill_consumption` | kWh on the latest bill |
+| `sensor.meralco_bill_consumption` | kWh on the latest bill. The `bills` attribute lists up to 24 billing periods, oldest first: `start`, `end`, `kwh`, `cost` |
 | `sensor.meralco_bill_rate` | PHP/kWh on the latest bill |
 | `sensor.meralco_bill_meter_reading` | Meter reading on the latest bill |
 | `sensor.meralco_bill_bill_date`, `_period_start`, `_period_end` | Dates |

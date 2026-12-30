@@ -1,5 +1,5 @@
 name: Meralco Bill
-version: "0.1.12"
+version: "0.1.13"
 slug: meralco-bill
 description: Reads your own My Meralco bill (amount due, due date, kWh, rate, charges) and publishes it over MQTT.
 url: "https://github.com/dani-rodr/meralco-ha-addon"

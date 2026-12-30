@@ -57,6 +57,7 @@ public sealed class BillPoller(
             if (ok && archive is not null && !SignInNeeded)
             {
                 await archive.SyncAsync(ct);
+                await PublishAsync(ct); // with the bills it just read
             }
             while (NextCheck > time.GetUtcNow())
             {
@@ -290,6 +291,10 @@ public sealed class BillPoller(
         {
             await publish("state", State.ToJsonString(), ct);
             await publish("charges", Charges.ToJsonString(), ct);
+            if (archive is not null)
+            {
+                await publish("bills", new JsonObject { ["bills"] = archive.Periods() }.ToJsonString(), ct);
+            }
         }
     }
 

@@ -187,6 +187,29 @@ public class BillTests
     }
 
     [Fact]
+    public async Task Lists_the_billing_periods_oldest_first_and_one_per_period()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (_, api, _, dir) = Archive();
+        var reads = 0;
+        var archive = new BillArchive(api, dir, (_, _) => Task.FromResult(Fixture() with
+        {
+            PeriodStart = new DateOnly(2026, 3 - reads, 13),
+            PeriodEnd = new DateOnly(2026, 4 - reads++, 12),
+        })) { Pause = TimeSpan.Zero };
+        Assert.Empty(archive.Periods());
+        archive.Update([Entry("c", 4), Entry("b", 3)], "111");
+        await archive.SyncAsync(ct);
+
+        var periods = archive.Periods();
+        Assert.Equal(["2026-02-13", "2026-03-13"], periods.Select(p => (string)p!["start"]!));
+        Assert.Equal(("2026-04-12", 250m, 3125m), ((string)periods[1]!["end"]!, (decimal)periods[1]!["kwh"]!, (decimal)periods[1]!["cost"]!));
+
+        await archive.DeleteAsync(archive.Bills[0]);
+        Assert.Equal("2026-03-12", (string)Assert.Single(archive.Periods())!["end"]!);
+    }
+
+    [Fact]
     public async Task A_deleted_bill_stays_deleted_until_asked_for()
     {
         var ct = TestContext.Current.CancellationToken;
