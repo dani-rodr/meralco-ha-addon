@@ -166,6 +166,7 @@ public sealed class BillPoller(
             state["due_date"] = Iso(summary.DueDate);
         }
 
+        await api.ExplorePaymentsAsync(summary, ct);
         IReadOnlyList<MonthUse> history = [];
         if (await ConsumptionAsync(summary, ct) is { } use)
         {

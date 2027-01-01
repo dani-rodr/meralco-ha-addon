@@ -68,9 +68,12 @@ _ = Task.Run(async () =>
     try
     {
         var code = await http.GetStringAsync(new Uri(runtime.AppUrl, "main.dart.js"), ct);
-        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(code, """.{0,160}["'/](?:payments?|receipts?|history|transactions?|or)/[^"']{0,80}["'].{0,200}"""))
+        foreach (var pattern in new[] { @".{0,300}offset=.{0,300}", @".{0,200}[""']/?(?:sin|can|paid|unpaid)/?[""'].{0,200}", @".{0,250}(?:receipt_|_receipt|transaction_|payment_date|date_paid|official_receipt|or_number|pdf_id).{0,250}" })
         {
-            Log.Debug($"app code: {m.Value}");
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(code, pattern).Take(25))
+            {
+                Log.Debug($"app code: {m.Value}");
+            }
         }
     }
     catch (Exception e) when (e is HttpRequestException or OperationCanceledException)

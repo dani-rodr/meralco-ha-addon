@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.18
+
+- Tries to read the Payment History (debug log only).
+
 ## 0.1.17
 
 - Looks up where the My Meralco app gets its Payment History from (debug log only), to show your payments later.
