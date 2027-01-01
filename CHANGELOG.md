@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.14
+
+- Log the field names of two more Meralco answers, to find where payments in advance show up. No amounts are logged.
+
 ## 0.1.13
 
 - **Consumption** has a `bills` attribute with the dates, kWh and cost of your last 24 bills, for graphs by billing period.

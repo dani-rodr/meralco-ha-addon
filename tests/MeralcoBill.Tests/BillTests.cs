@@ -196,7 +196,8 @@ public class BillTests
         {
             PeriodStart = new DateOnly(2026, 3 - reads, 13),
             PeriodEnd = new DateOnly(2026, 4 - reads++, 12),
-        })) { Pause = TimeSpan.Zero };
+        }))
+        { Pause = TimeSpan.Zero };
         Assert.Empty(archive.Periods());
         archive.Update([Entry("c", 4), Entry("b", 3)], "111");
         await archive.SyncAsync(ct);

@@ -56,6 +56,11 @@ public sealed partial class MeralcoApi(HttpClient http, Uri apiBase, SessionStor
 
     public Task<JsonNode?> ConsumptionAsync(string id, CancellationToken ct) => GetAsync($"bill/consumption/{Uri.EscapeDataString(id)}", ct);
 
+    /// <summary>The app's home page figures.</summary>
+    public Task<JsonNode?> OverviewAsync(CancellationToken ct) => GetAsync("bill/overview/v3?offset=0&count=10", ct);
+
+    public Task<JsonNode?> UnpaidBillsAsync(string serviceId, CancellationToken ct) => GetAsync($"bill/sin/{Uri.EscapeDataString(serviceId)}/unpaid", ct);
+
     /// <summary>Paid bills of one service, newest first, which may go back further than the bill list.</summary>
     public Task<JsonNode?> PaidBillsAsync(string serviceId, int offset, int count, CancellationToken ct) =>
         GetAsync($"bill/sin/{Uri.EscapeDataString(serviceId)}/paid?offset={offset}&count={count}", ct);

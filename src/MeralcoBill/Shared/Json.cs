@@ -49,6 +49,6 @@ public static class Json
         _ when depth > 6 => "...",
         JsonObject o => "{" + string.Join(", ", o.Select(p => $"{p.Key}: {Shape(p.Value, depth + 1)}")) + "}",
         JsonArray a => a.Count == 0 ? "[]" : $"[{a.Count} x {Shape(a[0], depth + 1)}]",
-        _ => node.GetValueKind().ToString().ToLowerInvariant(),
+        _ => node.GetValueKind().ToString().ToLowerInvariant() + (Number(node) switch { 0 => " (zero)", < 0 => " (negative)", _ => "" }),
     };
 }

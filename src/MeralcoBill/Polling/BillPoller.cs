@@ -165,6 +165,8 @@ public sealed class BillPoller(
             state["due_date"] = Iso(summary.DueDate);
         }
 
+        await ExploreAsync(summary, ct);
+
         IReadOnlyList<MonthUse> history = [];
         if (await ConsumptionAsync(summary, ct) is { } use)
         {
@@ -237,6 +239,22 @@ public sealed class BillPoller(
         else if (remind)
         {
             await ha.PushAsync("Meralco bill unpaid", UnpaidText(summary.AmountDue!.Value, Dates.Parse(Json.Text(state["due_date"])), today), "meralco-bill", ct);
+        }
+    }
+
+    /// <summary>Logs which fields two more answers have, to find where Meralco shows a payment in advance.</summary>
+    private async Task ExploreAsync(BillSummary summary, CancellationToken ct)
+    {
+        foreach (var ask in new Func<Task>[] { () => api.OverviewAsync(ct), () => summary.ServiceId is { } id ? api.UnpaidBillsAsync(id, ct) : Task.CompletedTask })
+        {
+            try
+            {
+                await ask();
+            }
+            catch (Exception e) when (e is HttpRequestException or JsonException or InvalidDataException)
+            {
+                Log.Debug($"not available: {e.Message}");
+            }
         }
     }
 
