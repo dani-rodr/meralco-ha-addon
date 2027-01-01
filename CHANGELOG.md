@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.17
+
+- Looks up where the My Meralco app gets its Payment History from (debug log only), to show your payments later.
+
 ## 0.1.16
 
 - Payments in advance now come from your own sensor (new option `advance_entity`, for example a Meralco account in a wallet app) instead of a list you fill in by hand. The page shows the amount, and the new bill notification says if it is not on the bill.
