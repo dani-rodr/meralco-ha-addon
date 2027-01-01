@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.16
+
+- Payments in advance now come from your own sensor (new option `advance_entity`, for example a Meralco account in a wallet app) instead of a list you fill in by hand. The page shows the amount, and the new bill notification says if it is not on the bill.
+- Removed the **Paid in advance** list and `sensor.meralco_bill_advance_paid` from 0.1.15.
+
 ## 0.1.15
 
 - Follow payments in advance: add one on the page and it stays listed as waiting until Meralco shows it, as a credit balance or as credits on the next bill. You get a notification either way, also when part of it is missing from a bill.

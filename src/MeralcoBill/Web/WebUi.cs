@@ -15,7 +15,7 @@ public static class WebUi
 {
     private static readonly IPAddress Ingress = IPAddress.Parse("172.30.32.2");
 
-    public static WebApplication Build(Runtime runtime, MeralcoApi api, LoginBrowser login, BillPoller poller, BillArchive archive, AdvancePayments payments)
+    public static WebApplication Build(Runtime runtime, MeralcoApi api, LoginBrowser login, BillPoller poller, BillArchive archive)
     {
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
         {
@@ -50,7 +50,7 @@ public static class WebUi
         });
         app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache" });
 
-        app.MapGet("/api/status", () => Results.Text(new JsonObject
+        app.MapGet("/api/status", async (CancellationToken ct) => Results.Text(new JsonObject
         {
             ["signedIn"] = api.SignedIn && !poller.SignInNeeded,
             ["remembered"] = login.Remembered,
@@ -62,7 +62,7 @@ public static class WebUi
             ["state"] = poller.State.DeepClone(),
             ["charges"] = poller.Charges.DeepClone(),
             ["bills"] = new JsonArray([.. archive.Bills.Select(b => (JsonNode?)ToJson(b))]),
-            ["payments"] = new JsonArray([.. payments.All.Select(p => (JsonNode?)AdvancePayments.ToJson(p))]),
+            ["advance"] = await poller.AdvanceAsync(ct),
             ["deletedBills"] = new JsonArray([.. archive.Deleted.Select(b => (JsonNode?)ToJson(b))]),
         }.ToJsonString(), "application/json"));
         app.MapGet("/api/bills/{key}", (string key, HttpContext ctx) => BillAsync(ctx, key, async (_, pdf, ct) =>
@@ -85,31 +85,6 @@ public static class WebUi
             {
                 archive.Restore(bill);
             }
-            return Results.NoContent();
-        });
-        app.MapPost("/api/payments", async (HttpRequest request, CancellationToken ct) =>
-        {
-            JsonNode? body;
-            try
-            {
-                body = await JsonNode.ParseAsync(request.Body, cancellationToken: ct);
-            }
-            catch (System.Text.Json.JsonException)
-            {
-                return Results.BadRequest();
-            }
-            if (Json.Number(body?["amount"]) is not (> 0 and < 1_000_000) || Dates.Parse(Json.Text(body?["paid_on"])) is not { } day)
-            {
-                return Results.Text("Enter an amount and a date.", statusCode: StatusCodes.Status400BadRequest);
-            }
-            payments.Add(Math.Round(Json.Number(body!["amount"])!.Value, 2), day);
-            await poller.RepublishAsync(ct);
-            return Results.NoContent();
-        });
-        app.MapPost("/api/payments/{id}/delete", async (string id, CancellationToken ct) =>
-        {
-            payments.Remove(id);
-            await poller.RepublishAsync(ct);
             return Results.NoContent();
         });
         app.MapPost("/api/login/start", () => { login.Start(); return Results.NoContent(); });

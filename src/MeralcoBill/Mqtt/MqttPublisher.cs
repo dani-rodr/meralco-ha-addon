@@ -93,6 +93,10 @@ public sealed class MqttPublisher(Func<CancellationToken, Task<MqttBroker?>> fin
 
     private async Task PublishAllAsync(CancellationToken ct)
     {
+        foreach (var topic in Discovery.Removed(prefix))
+        {
+            await SendAsync(topic, "", ct);
+        }
         foreach (var (topic, payload) in Discovery.All(prefix, version))
         {
             await SendAsync(topic, payload.ToJsonString(), ct);

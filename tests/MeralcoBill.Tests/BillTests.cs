@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using MeralcoBill.Meralco;
+using MeralcoBill.Polling;
 using MeralcoBill.Shared;
 
 namespace MeralcoBill.Tests;
@@ -249,4 +250,10 @@ public class BillTests
         Assert.All(archive.Bills, b => Assert.True(archive.IsSaved(b)));
         Assert.Equal(3, http.Requests.Count(r => r.RequestUri!.AbsolutePath.EndsWith("/paid", StringComparison.Ordinal)));
     }
+
+    [Theory]
+    [InlineData(4000, 4500, "₱4,000.00 in credits was taken off. You had paid ₱4,500.00 in advance.")]
+    [InlineData(0, 4500, "The ₱4,500.00 you paid in advance is not on it.")]
+    public void New_bill_text_mentions_money_paid_in_advance(int credits, int advance, string end) =>
+        Assert.EndsWith(end, BillPoller.NewBillText(new BillPdf { DueDate = new DateOnly(2026, 4, 26), Charges = new Dictionary<string, decimal> { ["applied_credits"] = -credits } }, advance));
 }

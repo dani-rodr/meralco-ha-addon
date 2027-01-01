@@ -10,7 +10,7 @@ namespace MeralcoBill.Polling;
 /// <summary>Checks My Meralco on a schedule (or on request), and publishes what it finds.</summary>
 public sealed class BillPoller(
     MeralcoApi api, AddonOptions options, HaClient ha, Func<string, string, CancellationToken, Task> publish,
-    Func<byte[], CancellationToken, Task<BillPdf>> readPdf, string statePath, TimeProvider time, MeterTracker? meter = null, BillArchive? archive = null, AdvancePayments? payments = null)
+    Func<byte[], CancellationToken, Task<BillPdf>> readPdf, string statePath, TimeProvider time, MeterTracker? meter = null, BillArchive? archive = null)
 {
     private static readonly TimeSpan RetryAfterError = TimeSpan.FromMinutes(30);
     // Meralco revokes a session that is left alone after its short access token ran out, although the refresh token
@@ -159,6 +159,7 @@ public sealed class BillPoller(
 
         var state = (JsonObject)State.DeepClone();
         var charges = (JsonObject)Charges.DeepClone();
+        var credit = summary.AmountDue < 0 && !(Json.Number(state["amount_due"]) < 0);
         state["amount_due"] = summary.AmountDue;
         if (summary.DueDate is not null)
         {
@@ -226,28 +227,33 @@ public sealed class BillPoller(
             ["charges"] = charges,
         };
         PrivateFile.WriteJson(statePath, _saved);
-        var advance = (newBill is null ? null : payments?.OnBill(newBill)) ?? payments?.OnAmountDue(summary.AmountDue);
         await PublishAsync(ct);
         Log.Info("bill data updated");
         archive?.Update(BillEntry.List(summary.Files, history), summary.ServiceId);
 
         if (tellNewBill)
         {
-            await ha.PushAsync("New Meralco bill", NewBillText(newBill!), "meralco-bill", ct);
+            await ha.PushAsync("New Meralco bill", NewBillText(newBill!, await AdvanceAsync(ct)), "meralco-bill", ct);
         }
         else if (remind)
         {
             await ha.PushAsync("Meralco bill unpaid", UnpaidText(summary.AmountDue!.Value, Dates.Parse(Json.Text(state["due_date"])), today), "meralco-bill", ct);
         }
-        if (advance is not null)
+        if (credit)
         {
-            await ha.PushAsync("Your Meralco payment in advance", advance, "meralco-advance", ct);
+            await ha.PushAsync("Meralco received your payment", $"Your account shows a credit balance of ₱{-summary.AmountDue:N2}.", "meralco-credit", ct);
         }
     }
 
-    internal static string NewBillText(BillPdf b) =>
+    /// <summary>What the owner's own sensor says is paid in advance. Meralco's app data lists no payments.</summary>
+    public async Task<decimal?> AdvanceAsync(CancellationToken ct) =>
+        options.AdvanceEntity.Length > 0 && await ha.NumberAsync(options.AdvanceEntity, ct) is (_, > 0 and var paid) ? paid : null;
+
+    internal static string NewBillText(BillPdf b, decimal? advance = null) =>
         $"₱{b.AmountToPay:N2} due {b.DueDate:MMM d}. {b.ConsumptionKwh:0.##} kWh at ₱{b.RatePerKwh:N2}/kWh."
-        + (b.AppliedCredits > 0 ? $" ₱{b.AppliedCredits:N2} in credits was taken off." : "");
+        + (b.AppliedCredits > 0 ? $" ₱{b.AppliedCredits:N2} in credits was taken off." : "")
+        // No sum here: Meralco may use part of a payment for an older balance, so the credits can be a bit less.
+        + (advance is null ? "" : b.AppliedCredits > 0 ? $" You had paid ₱{advance:N2} in advance." : $" The ₱{advance:N2} you paid in advance is not on it.");
 
     internal static string UnpaidText(decimal amount, DateOnly? due, DateOnly today) => $"₱{amount:N2} " + (due?.DayNumber - today.DayNumber) switch
     {
@@ -290,16 +296,11 @@ public sealed class BillPoller(
 
     private static string? Iso(DateOnly? d) => d?.ToString("yyyy-MM-dd");
 
-    /// <summary>Publishes the values again after the owner changed something on the page.</summary>
-    public Task RepublishAsync(CancellationToken ct) => PublishAsync(ct);
-
     private async Task PublishAsync(CancellationToken ct)
     {
         if (State.Count > 0)
         {
-            var state = (JsonObject)State.DeepClone();
-            state["advance_paid"] = payments?.Left ?? 0;
-            await publish("state", state.ToJsonString(), ct);
+            await publish("state", State.ToJsonString(), ct);
             await publish("charges", Charges.ToJsonString(), ct);
             if (archive is not null)
             {
