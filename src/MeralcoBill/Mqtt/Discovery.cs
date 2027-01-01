@@ -14,6 +14,8 @@ public static class Discovery
     private static readonly Sensor[] Sensors =
     [
         new("amount_due", "Amount due", Money, "monetary", Precision: 2),
+        new("last_payment", "Last payment", Money, "monetary", Precision: 2, Icon: "mdi:cash-check"),
+        new("last_payment_date", "Last payment date", DeviceClass: "date", Icon: "mdi:calendar-check"),
         // Timestamps (midnight in Manila), because time triggers accept those and not date sensors.
         new("due_date", "Due date", DeviceClass: "timestamp", Icon: "mdi:calendar-alert", Midnight: true),
         new("bill_amount", "Bill amount", Money, "monetary", Precision: 2, Icon: "mdi:receipt-text"),

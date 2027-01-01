@@ -62,26 +62,6 @@ using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
 var ha = new HaClient(http, runtime, options);
 var api = new MeralcoApi(http, runtime.ApiBase, new SessionStore(Path.Combine(runtime.DataDir, "session.json")), TimeProvider.System);
 
-_ = Task.Run(async () =>
-{
-    // Temporary: finds where the app gets its Payment History from. Reads public code only, never the account.
-    try
-    {
-        var code = await http.GetStringAsync(new Uri(runtime.AppUrl, "main.dart.js"), ct);
-        foreach (var pattern in new[] { @".{0,300}offset=.{0,300}", @".{0,200}[""']/?(?:sin|can|paid|unpaid)/?[""'].{0,200}", @".{0,250}(?:receipt_|_receipt|transaction_|payment_date|date_paid|official_receipt|or_number|pdf_id).{0,250}" })
-        {
-            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(code, pattern).Take(25))
-            {
-                Log.Debug($"app code: {m.Value}");
-            }
-        }
-    }
-    catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
-    {
-        Log.Debug($"app code not read: {e.Message}");
-    }
-}, ct);
-
 var archive = new BillArchive(api, Path.Combine(runtime.DataDir, "bills"), BillPdfReader.ReadAsync);
 BillPoller? poller = null;
 using var mqtt = new MqttPublisher(ha.MqttBrokerAsync, options.MqttTopicPrefix, version, () => poller?.RefreshNow());

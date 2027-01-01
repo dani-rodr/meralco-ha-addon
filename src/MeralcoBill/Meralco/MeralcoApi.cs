@@ -60,22 +60,15 @@ public sealed partial class MeralcoApi(HttpClient http, Uri apiBase, SessionStor
     public Task<JsonNode?> PaidBillsAsync(string serviceId, int offset, int count, CancellationToken ct) =>
         GetAsync($"bill/sin/{Uri.EscapeDataString(serviceId)}/paid?offset={offset}&count={count}", ct);
 
-    /// <summary>The app's Payment History. How it names the account is not known yet, so try the likely ways.</summary>
-    public async Task ExplorePaymentsAsync(BillSummary bill, CancellationToken ct)
-    {
-        foreach (var path in new[] { "", $"/{bill.AccountNumber}", $"/{bill.ServiceId}", $"/can/{bill.AccountNumber}", $"/sin/{bill.ServiceId}" })
-        {
-            try
-            {
-                await GetAsync($"payment/transactions{path}?offset=0&count=10", ct);
-                Log.Debug($"payments: way {path.Split('/').Length}{(path.Contains("/can/") || path.Length == 11 ? " can" : path.Length > 0 ? " sin" : "")} works");
-            }
-            catch (HttpRequestException e)
-            {
-                Log.Debug($"payments: {e.Message}");
-            }
-        }
-    }
+    /// <summary>The app's Payment History, of the whole login.</summary>
+    public Task<JsonNode?> PaymentsAsync(CancellationToken ct) => GetAsync("payment/transactions?offset=0&count=10", ct);
+
+    /// <summary>For debugging: the names and types in an answer, never its values. Only for lists that are known to change nothing.</summary>
+    public async Task<string> ShapeAsync(string path, CancellationToken ct) => DebugPath().IsMatch(path)
+        ? Json.Shape(await GetAsync(path, ct)) : throw new ArgumentException("only bill/… and payment/transactions can be looked up");
+
+    [GeneratedRegex(@"^(bill/|payment/transactions(\?|$))[\w/?&=\-]*$")]
+    private static partial Regex DebugPath();
 
     /// <summary>The bill PDF. The API answers with either a link or base64 content.</summary>
     public async Task<byte[]> BillPdfAsync(string pdfId, CancellationToken ct)

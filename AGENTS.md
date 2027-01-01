@@ -23,7 +23,7 @@ User-facing docs are `README.md` and `DOCS.md`.
 
 ## Rules
 
-- **Read-only on Meralco.** `MeralcoApi` sends only GET requests. Never add payment, enrollment or profile calls.
+- **Read-only on Meralco.** `MeralcoApi` sends only GET requests. Never add calls that pay, enroll or change a profile (`payment/url`, `payment/` and the like). Reading `payment/transactions` is fine.
 - **Never attach DevTools outside the My Meralco site**, and never store or log what the user types.
 - **Privacy**: no tokens, account numbers, names or addresses in logs, MQTT, tests or commits. Use `Json.Shape` to log unexpected answers.
 - **Token rotation**: save a new refresh token before using the new session.

@@ -16,7 +16,7 @@ const kwh = n => n == null ? '–' : `${n.toLocaleString('en-PH')} kWh`;
 const active = ['Starting', 'WaitingForUser', 'Finishing'];
 const loginText = { Starting: 'Opening the browser…', WaitingForUser: 'Sign in below', Finishing: 'Signed in. Finishing up, please wait…' };
 
-let rfb = null, timer = null, connecting = false, viewer = null, failures = 0, open = null, listed = '', status = null, month = null;
+let rfb = null, timer = null, connecting = false, viewer = null, failures = 0, open = null, listed = '', listedPayments = '', status = null, month = null;
 const openYears = new Set();
 
 const post = path => fetch(path, { method: 'POST' });
@@ -54,7 +54,26 @@ function show(s) {
   rows($('checks'), s.state.last_update == null ? [] : [['Last checked', moment(s.state.last_update)], ['Next check', moment(s.nextCheck)]]);
 
   listBills(s.bills, s.deletedBills);
+  listPayments(s.payments);
   showMonth(s);
+}
+
+function listPayments(payments) {
+  const now = JSON.stringify(payments);
+  if (now === listedPayments) return;
+  listedPayments = now;
+  const items = payments.map(p => {
+    const item = document.createElement('li'), what = document.createElement('div'), sub = document.createElement('span'), amount = document.createElement('b');
+    sub.textContent = [p.method, p.status, p.fee > 0 && `${peso(p.fee)} fee`].filter(Boolean).join(', ');
+    what.append(date(p.paid_on), sub);
+    amount.textContent = peso(p.amount);
+    item.append(what, amount);
+    return item;
+  });
+  $('payments').hidden = items.length === 0;
+  $('more-payments').hidden = items.length <= 3;
+  $('recent-payments').replaceChildren(...items.slice(0, 3));
+  $('older-payments').replaceChildren(...items.slice(3));
 }
 
 function showMonth(s) {

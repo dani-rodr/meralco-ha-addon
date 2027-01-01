@@ -50,7 +50,7 @@ public static class WebUi
         });
         app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache" });
 
-        app.MapGet("/api/status", async (CancellationToken ct) => Results.Text(new JsonObject
+        app.MapGet("/api/status", () => Results.Text(new JsonObject
         {
             ["signedIn"] = api.SignedIn && !poller.SignInNeeded,
             ["remembered"] = login.Remembered,
@@ -62,7 +62,8 @@ public static class WebUi
             ["state"] = poller.State.DeepClone(),
             ["charges"] = poller.Charges.DeepClone(),
             ["bills"] = new JsonArray([.. archive.Bills.Select(b => (JsonNode?)ToJson(b))]),
-            ["advance"] = await poller.AdvanceAsync(ct),
+            ["advance"] = poller.Advance,
+            ["payments"] = new JsonArray([.. poller.Payments.Select(p => (JsonNode?)p.ToJson())]),
             ["deletedBills"] = new JsonArray([.. archive.Deleted.Select(b => (JsonNode?)ToJson(b))]),
         }.ToJsonString(), "application/json"));
         app.MapGet("/api/bills/{key}", (string key, HttpContext ctx) => BillAsync(ctx, key, async (_, pdf, ct) =>
@@ -99,6 +100,20 @@ public static class WebUi
             Log.Warn($"page: {new string([.. text.Where(c => !char.IsControl(c))])}");
             return Results.NoContent();
         });
+        if (Log.MinLevel == Shared.LogLevel.Debug)
+        {
+            app.MapGet("/api/debug", async (string path, CancellationToken ct) =>
+            {
+                try
+                {
+                    return Results.Text(await api.ShapeAsync(path, ct));
+                }
+                catch (Exception e) when (e is ArgumentException or HttpRequestException or SignInNeededException)
+                {
+                    return Results.Text(e.Message, statusCode: StatusCodes.Status400BadRequest);
+                }
+            });
+        }
         app.Map("/vnc", VncAsync);
         return app;
 

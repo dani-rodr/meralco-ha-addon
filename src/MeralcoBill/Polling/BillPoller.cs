@@ -18,6 +18,7 @@ public sealed class BillPoller(
     private static readonly TimeSpan RenewBeforeExpiry = TimeSpan.FromMinutes(4);
     private static readonly TimeSpan RetryRenewal = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan RetryRefused = TimeSpan.FromHours(6);
+    private static readonly TimeSpan PaymentRound = TimeSpan.FromHours(1);
     private static readonly TimeSpan MeterRound = TimeSpan.FromMinutes(5);
     private readonly Cronos.CronExpression _schedule = options.Schedule();
     private readonly SemaphoreSlim _wake = new(0, 1);
@@ -27,6 +28,8 @@ public sealed class BillPoller(
     /// <summary>The values last published, for the add-on page.</summary>
     public JsonObject State => _saved["state"] as JsonObject ?? [];
     public JsonObject Charges => _saved["charges"] as JsonObject ?? [];
+    public IReadOnlyList<Payment> Payments => Payment.Saved(_saved["payments"]);
+    public decimal? Advance => Payment.Advance(Payments, Dates.Parse(Json.Text(State["bill_date"])), Json.Number(State["bill_amount"]));
     public string? Problem { get; private set; }
     public bool SignInNeeded => _signInNeeded == true;
     public DateTimeOffset? NextCheck { get; private set; }
@@ -53,6 +56,7 @@ public sealed class BillPoller(
             var now = time.GetUtcNow();
             NextCheck = ok ? NextScheduled(now) : now + RetryAfterError;
             var renewAt = NextRenewal(now);
+            var paymentsAt = now + PaymentRound;
             await TrackMeterAsync(ct);
             if (ok && archive is not null && !SignInNeeded)
             {
@@ -72,6 +76,12 @@ public sealed class BillPoller(
                 {
                     var renewed = await KeepSignedInAsync(ct);
                     renewAt = NextRenewal(time.GetUtcNow(), renewed);
+                }
+                if (time.GetUtcNow() >= paymentsAt && !SignInNeeded)
+                {
+                    paymentsAt = time.GetUtcNow() + PaymentRound;
+                    await UpdatePaymentsAsync(ct);
+                    await PublishAsync(ct);
                 }
                 await TrackMeterAsync(ct);
             }
@@ -159,14 +169,13 @@ public sealed class BillPoller(
 
         var state = (JsonObject)State.DeepClone();
         var charges = (JsonObject)Charges.DeepClone();
-        var credit = summary.AmountDue < 0 && !(Json.Number(state["amount_due"]) < 0);
         state["amount_due"] = summary.AmountDue;
         if (summary.DueDate is not null)
         {
             state["due_date"] = Iso(summary.DueDate);
         }
 
-        await api.ExplorePaymentsAsync(summary, ct);
+        await UpdatePaymentsAsync(ct);
         IReadOnlyList<MonthUse> history = [];
         if (await ConsumptionAsync(summary, ct) is { } use)
         {
@@ -179,6 +188,7 @@ public sealed class BillPoller(
 
         var pdfId = Json.Text(_saved["pdf_id"]);
         BillPdf? newBill = null;
+        decimal? advance = null;
         var reader = Json.Number(_saved["pdf_reader"]);
         if (summary.Latest is { } latest && (latest.PdfId != pdfId || reader != BillPdfReader.Version))
         {
@@ -190,6 +200,8 @@ public sealed class BillPoller(
                 {
                     Log.Warn($"the bill PDF was only partly understood: {string.Join("; ", problems)}");
                 }
+                // Seen from the bill before this one.
+                advance = Payment.Advance(Payments, Dates.Parse(Json.Text(state["bill_date"])), Json.Number(state["bill_amount"]), bill.BillDate);
                 Apply(bill, state);
                 charges = bill.ChargesJson();
                 if (latest.PdfId != pdfId)
@@ -226,6 +238,7 @@ public sealed class BillPoller(
             ["reminded_on"] = remindedOn,
             ["state"] = state,
             ["charges"] = charges,
+            ["payments"] = _saved["payments"]?.DeepClone(),
         };
         PrivateFile.WriteJson(statePath, _saved);
         await PublishAsync(ct);
@@ -234,21 +247,37 @@ public sealed class BillPoller(
 
         if (tellNewBill)
         {
-            await ha.PushAsync("New Meralco bill", NewBillText(newBill!, await AdvanceAsync(ct)), "meralco-bill", ct);
+            await ha.PushAsync("New Meralco bill", NewBillText(newBill!, advance), "meralco-bill", ct);
         }
         else if (remind)
         {
             await ha.PushAsync("Meralco bill unpaid", UnpaidText(summary.AmountDue!.Value, Dates.Parse(Json.Text(state["due_date"])), today), "meralco-bill", ct);
         }
-        if (credit)
-        {
-            await ha.PushAsync("Meralco received your payment", $"Your account shows a credit balance of ₱{-summary.AmountDue:N2}.", "meralco-credit", ct);
-        }
     }
 
-    /// <summary>What the owner's own sensor says is paid in advance. Meralco's app data lists no payments.</summary>
-    public async Task<decimal?> AdvanceAsync(CancellationToken ct) =>
-        options.AdvanceEntity.Length > 0 && await ha.NumberAsync(options.AdvanceEntity, ct) is (_, > 0 and var paid) ? paid : null;
+    /// <summary>Reads the Payment History and tells the owner about payments that were not in it before. A failure waits for the next round.</summary>
+    internal async Task UpdatePaymentsAsync(CancellationToken ct)
+    {
+        try
+        {
+            var payments = Payment.List(await api.PaymentsAsync(ct));
+            var known = _saved["payments"] is null ? null : Payments.Select(p => p.Id).ToHashSet();
+            if (payments.Count == 0)
+            {
+                return;
+            }
+            _saved["payments"] = new JsonArray([.. payments.Select(p => (JsonNode?)p.ToJson())]);
+            PrivateFile.WriteJson(statePath, _saved);
+            foreach (var p in payments.Where(p => known?.Contains(p.Id) == false && options.NotifyPayment))
+            {
+                await ha.PushAsync("Meralco received your payment", $"₱{p.Amount:N2}, paid on {p.PaidOn:MMM d}.", $"meralco-payment-{p.Id}", ct);
+            }
+        }
+        catch (Exception e) when (e is HttpRequestException or InvalidDataException or JsonException or SignInNeededException || (e is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            Log.Warn($"could not read the payment history: {e.Message}");
+        }
+    }
 
     internal static string NewBillText(BillPdf b, decimal? advance = null) =>
         $"₱{b.AmountToPay:N2} due {b.DueDate:MMM d}. {b.ConsumptionKwh:0.##} kWh at ₱{b.RatePerKwh:N2}/kWh."
@@ -301,7 +330,13 @@ public sealed class BillPoller(
     {
         if (State.Count > 0)
         {
-            await publish("state", State.ToJsonString(), ct);
+            var state = (JsonObject)State.DeepClone();
+            if (Payments is [var last, ..])
+            {
+                state["last_payment"] = last.Amount;
+                state["last_payment_date"] = Iso(last.PaidOn);
+            }
+            await publish("state", state.ToJsonString(), ct);
             await publish("charges", Charges.ToJsonString(), ct);
             if (archive is not null)
             {

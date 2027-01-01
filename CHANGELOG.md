@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.19
+
+- Your payments are on the page, read from the app's Payment History. You get a notification when Meralco receives one, checked every hour (new option `notify_payment`).
+- **Paid in advance** now comes from that list, so the option `advance_entity` is gone.
+- New sensors `sensor.meralco_bill_last_payment` and `sensor.meralco_bill_last_payment_date`.
+- With `log_level: debug`, `api/debug?path=…` shows which fields a Meralco list has, without values.
+
 ## 0.1.18
 
 - Tries to read the Payment History (debug log only).

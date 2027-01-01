@@ -54,3 +54,10 @@ button.arrow { width: 48px; padding: 0; font-size: 1.5rem; line-height: 1; }
 #bills ul { padding-left: 1.1rem; }
 #checks:empty { display: none; }
 #signin button { margin-top: .25rem; }
+#payments ul { list-style: none; margin: 0; padding: 0; }
+#payments li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .6rem 0; border-bottom: 1px solid var(--line); }
+#payments li:last-child { border-bottom: 0; }
+#payments li span { display: block; color: var(--soft); font-size: .9rem; }
+#payments li b { font-weight: 600; font-variant-numeric: tabular-nums; }
+#more-payments { border-top: 1px solid var(--line); }
+#more-payments summary { padding: .75rem 0; font-weight: 600; }

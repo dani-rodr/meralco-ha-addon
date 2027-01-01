@@ -1,5 +1,5 @@
 name: Meralco Bill
-version: "0.1.18"
+version: "0.1.19"
 slug: meralco-bill
 description: Reads your own My Meralco bill (amount due, due date, kWh, rate, charges) and publishes it over MQTT.
 url: "https://github.com/dani-rodr/meralco-ha-addon"
@@ -25,7 +25,7 @@ options:
   notify_service: ""
   notify_new_bill: true
   notify_unpaid: true
-  advance_entity: ""
+  notify_payment: true
   track_meter: true
   energy_entity: sensor.energy_total
   offset_entity: input_number.energy_offset
@@ -41,7 +41,7 @@ schema:
   notify_service: str
   notify_new_bill: bool
   notify_unpaid: bool
-  advance_entity: str
+  notify_payment: bool
   track_meter: bool
   energy_entity: str
   offset_entity: str

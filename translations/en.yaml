@@ -20,9 +20,9 @@ configuration:
   notify_unpaid:
     name: Remind me while unpaid
     description: Send a reminder with each day's scheduled check while there is an amount due (needs a notify service).
-  advance_entity:
-    name: Paid in advance
-    description: Your own sensor for money paid to Meralco before the bill, such as the balance of a Meralco account in a wallet app. Shown on the page and in the new bill notification.
+  notify_payment:
+    name: Notify of a received payment
+    description: When a payment shows up in your Meralco Payment History, checked every hour. Needs the phone above.
   track_meter:
     name: Track my meter estimate
     description: Take a reading at noon on each meter reading day, then correct your own meter helpers when the bill arrives. Skipped if the helpers below do not exist.

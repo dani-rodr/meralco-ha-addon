@@ -183,10 +183,5 @@ public class AddonTests
         amount = 0;
         await poller.CheckAsync(ct, scheduled: true);
         Assert.Equal(3, Pushes());
-
-        amount = -500; // a payment in advance that Meralco shows as a credit balance
-        await poller.CheckAsync(ct, scheduled: true);
-        await poller.CheckAsync(ct, scheduled: true);
-        Assert.Equal(4, Pushes());
     }
 }

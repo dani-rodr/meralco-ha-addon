@@ -23,7 +23,7 @@ When the sign-in stops working, you get a **Meralco needs login** notification a
 | `notify_service` | empty | Phone to notify, for example `notify.mobile_app_my_phone` |
 | `notify_new_bill` | `true` | Notify when a new bill arrives (needs `notify_service`) |
 | `notify_unpaid` | `true` | Remind you once a day, at the scheduled check, while there is an amount due (needs `notify_service`) |
-| `advance_entity` | empty | Your own sensor with the money paid to Meralco before the bill (see Paying in advance) |
+| `notify_payment` | `true` | Notify when Meralco receives a payment (needs `notify_service`) |
 | `track_meter` | `true` | Keep your own meter estimate correct (see below). Skipped if the helpers do not exist |
 | `energy_entity` | `sensor.energy_total` | Your own energy total in kWh, with long-term statistics |
 | `offset_entity` | `input_number.energy_offset` | Helper added to that total to match the physical meter |
@@ -63,6 +63,8 @@ All on one MQTT device, **Meralco Bill**.
 | Entity | Notes |
 |---|---|
 | `sensor.meralco_bill_amount_due` | What you owe now; 0 once paid, below 0 if Meralco shows a credit |
+| `sensor.meralco_bill_last_payment` | The newest payment Meralco received |
+| `sensor.meralco_bill_last_payment_date` | The day you made it |
 | `sensor.meralco_bill_due_date` | Timestamp, midnight at the start of the due date |
 | `sensor.meralco_bill_bill_amount` | "Please pay" on the latest bill |
 | `sensor.meralco_bill_electricity_cost` | Real cost before credits; every charge is an attribute |
@@ -109,7 +111,9 @@ triggers:
 
 ## Paying in advance
 
-Meralco's app data has no list of payments, so the add-on cannot see one by itself. If you keep track of them in Home Assistant, set `advance_entity` to that sensor, for example the balance of a Meralco account in a wallet app. The add-on page then shows the amount, and the new bill notification mentions it, also when the bill took no credits off. You also get a notification if Meralco shows a credit balance (needs `notify_service`).
+The add-on reads the app's Payment History every hour, lists it on its page, and notifies you when a new payment shows up. **Paid in advance** is what you paid after the latest bill, minus what that bill asked for.
+
+An advance payment rarely covers a whole bill. Meralco splits it into a base part and 12% VAT, and the VAT part can only pay the VAT on a bill, which is usually less than 12%. What is left over stays for a later bill, so the credits on a bill can be lower than what you paid.
 
 ## Bills
 
