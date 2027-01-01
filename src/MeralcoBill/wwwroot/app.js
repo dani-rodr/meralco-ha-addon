@@ -54,7 +54,39 @@ function show(s) {
   rows($('checks'), s.state.last_update == null ? [] : [['Last checked', moment(s.state.last_update)], ['Next check', moment(s.nextCheck)]]);
 
   listBills(s.bills, s.deletedBills);
+  showAdvance(s);
   showMonth(s);
+}
+
+function showAdvance(s) {
+  const left = s.payments.reduce((sum, p) => sum + p.left, 0), waiting = s.payments.some(p => p.left > 0 && !p.received);
+  $('advance-text').textContent = left > 0
+    ? `${peso(left)} ${waiting ? 'not confirmed by Meralco yet. You get a notification when it shows up.' : 'left for your next bill.'}`
+    : "Meralco's app does not list payments, so add yours here to follow them.";
+  const now = JSON.stringify(s.payments);
+  if ($('advance-list').dataset.shown === now) return; // keep the focus where it is
+  $('advance-list').dataset.shown = now;
+  $('advance-list').replaceChildren(...s.payments.map(p => {
+    const item = document.createElement('li'), what = document.createElement('div'), sub = document.createElement('span'), remove = document.createElement('button');
+    what.append(`${peso(p.amount)} on ${date(p.paid_on)}`, sub);
+    sub.textContent = p.left === 0 ? `Used on the ${p.used_on} bill` : p.used_on ? `${peso(p.left)} left after the ${p.used_on} bill` : p.received ? 'Received by Meralco' : 'Waiting for Meralco';
+    remove.className = 'quiet';
+    remove.textContent = 'Remove';
+    remove.setAttribute('aria-label', `Remove ${peso(p.amount)} paid on ${date(p.paid_on)}`);
+    remove.onclick = async () => { await post(`api/payments/${p.id}/delete`); poll(); };
+    item.append(what, remove);
+    return item;
+  }));
+}
+
+function askAdvance(on) {
+  $('advance-form').hidden = !on;
+  $('advance-add').hidden = on;
+  $('advance-error').textContent = '';
+  if (!on) return;
+  $('advance-amount').value = '';
+  $('advance-date').value = new Date().toLocaleDateString('en-CA'); // year-month-day
+  $('advance-amount').focus();
 }
 
 function showMonth(s) {
@@ -71,10 +103,10 @@ function showMonth(s) {
   // Before its PDF is read, a bill only has the figures from Meralco's usage history.
   const v = b?.details?.values ?? (latest ? now : { consumption: b.kwh, electricity_cost: b.amount });
   const charges = Object.entries(b?.details?.charges ?? (latest ? s.charges : {}));
-  $('amount-label').textContent = latest ? 'Amount due now' : 'Bill amount';
-  $('amount').textContent = peso(latest ? now.amount_due : v.bill_amount);
+  $('amount-label').textContent = latest ? (now.amount_due < 0 ? 'Credit balance' : 'Amount due now') : 'Bill amount';
+  $('amount').textContent = peso(latest ? (now.amount_due == null ? null : Math.abs(now.amount_due)) : v.bill_amount);
   $('due').textContent = !latest ? (v.due_date ? `Was due ${date(v.due_date)}` : '')
-    : now.amount_due === 0 ? 'Nothing to pay right now' : `Due ${date(now.due_date)}`;
+    : now.amount_due < 0 ? 'Paid in advance' : now.amount_due === 0 ? 'Nothing to pay right now' : `Due ${date(now.due_date)}`;
   rows($('facts'), [
     ['Bill amount', latest && v.bill_amount != null && peso(v.bill_amount)],
     ['Before credits', v.applied_credits !== 0 && v.electricity_cost != null && peso(v.electricity_cost)],
@@ -266,6 +298,13 @@ async function press(button, path) {
   poll();
 }
 
+$('advance-add').onclick = () => askAdvance(true);
+$('advance-cancel').onclick = () => askAdvance(false);
+$('advance-form').onsubmit = async e => {
+  e.preventDefault();
+  const r = await fetch('api/payments', { method: 'POST', body: JSON.stringify({ amount: Number($('advance-amount').value), paid_on: $('advance-date').value }) }).catch(() => null);
+  if (r?.ok) { askAdvance(false); poll(); } else $('advance-error').textContent = 'The payment could not be saved. Check the amount and date.';
+};
 $('older').onclick = () => step(1);
 $('newer').onclick = () => step(-1);
 $('view-pdf').onclick = () => openBill(status.bills.find(b => b.key === month) ?? status.bills[0]);

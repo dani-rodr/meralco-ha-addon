@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.15
+
+- Follow payments in advance: add one on the page and it stays listed as waiting until Meralco shows it, as a credit balance or as credits on the next bill. You get a notification either way, also when part of it is missing from a bill.
+- New sensor `sensor.meralco_bill_advance_paid`: the part no bill has used yet.
+
 ## 0.1.14
 
 - Log the field names of two more Meralco answers, to find where payments in advance show up. No amounts are logged.

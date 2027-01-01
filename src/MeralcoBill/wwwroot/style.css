@@ -54,3 +54,10 @@ button.arrow { width: 48px; padding: 0; font-size: 1.5rem; line-height: 1; }
 #bills ul { padding-left: 1.1rem; }
 #checks:empty { display: none; }
 #signin button { margin-top: .25rem; }
+#advance ul { list-style: none; margin: 0 0 .75rem; padding: 0; }
+#advance li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .5rem 0; }
+#advance li + li { border-top: 1px solid var(--line); }
+#advance li span { display: block; color: var(--soft); font-size: .9rem; }
+#advance label { display: block; margin-bottom: .75rem; color: var(--soft); }
+#advance input { display: block; width: 100%; min-height: 44px; font: inherit; padding: .5rem .75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
+#advance-error:empty { display: none; }

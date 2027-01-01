@@ -10,7 +10,7 @@ namespace MeralcoBill.Polling;
 /// <summary>Checks My Meralco on a schedule (or on request), and publishes what it finds.</summary>
 public sealed class BillPoller(
     MeralcoApi api, AddonOptions options, HaClient ha, Func<string, string, CancellationToken, Task> publish,
-    Func<byte[], CancellationToken, Task<BillPdf>> readPdf, string statePath, TimeProvider time, MeterTracker? meter = null, BillArchive? archive = null)
+    Func<byte[], CancellationToken, Task<BillPdf>> readPdf, string statePath, TimeProvider time, MeterTracker? meter = null, BillArchive? archive = null, AdvancePayments? payments = null)
 {
     private static readonly TimeSpan RetryAfterError = TimeSpan.FromMinutes(30);
     // Meralco revokes a session that is left alone after its short access token ran out, although the refresh token
@@ -165,8 +165,6 @@ public sealed class BillPoller(
             state["due_date"] = Iso(summary.DueDate);
         }
 
-        await ExploreAsync(summary, ct);
-
         IReadOnlyList<MonthUse> history = [];
         if (await ConsumptionAsync(summary, ct) is { } use)
         {
@@ -228,6 +226,7 @@ public sealed class BillPoller(
             ["charges"] = charges,
         };
         PrivateFile.WriteJson(statePath, _saved);
+        var advance = (newBill is null ? null : payments?.OnBill(newBill)) ?? payments?.OnAmountDue(summary.AmountDue);
         await PublishAsync(ct);
         Log.Info("bill data updated");
         archive?.Update(BillEntry.List(summary.Files, history), summary.ServiceId);
@@ -240,21 +239,9 @@ public sealed class BillPoller(
         {
             await ha.PushAsync("Meralco bill unpaid", UnpaidText(summary.AmountDue!.Value, Dates.Parse(Json.Text(state["due_date"])), today), "meralco-bill", ct);
         }
-    }
-
-    /// <summary>Logs which fields two more answers have, to find where Meralco shows a payment in advance.</summary>
-    private async Task ExploreAsync(BillSummary summary, CancellationToken ct)
-    {
-        foreach (var ask in new Func<Task>[] { () => api.OverviewAsync(ct), () => summary.ServiceId is { } id ? api.UnpaidBillsAsync(id, ct) : Task.CompletedTask })
+        if (advance is not null)
         {
-            try
-            {
-                await ask();
-            }
-            catch (Exception e) when (e is HttpRequestException or JsonException or InvalidDataException)
-            {
-                Log.Debug($"not available: {e.Message}");
-            }
+            await ha.PushAsync("Your Meralco payment in advance", advance, "meralco-advance", ct);
         }
     }
 
@@ -303,11 +290,16 @@ public sealed class BillPoller(
 
     private static string? Iso(DateOnly? d) => d?.ToString("yyyy-MM-dd");
 
+    /// <summary>Publishes the values again after the owner changed something on the page.</summary>
+    public Task RepublishAsync(CancellationToken ct) => PublishAsync(ct);
+
     private async Task PublishAsync(CancellationToken ct)
     {
         if (State.Count > 0)
         {
-            await publish("state", State.ToJsonString(), ct);
+            var state = (JsonObject)State.DeepClone();
+            state["advance_paid"] = payments?.Left ?? 0;
+            await publish("state", state.ToJsonString(), ct);
             await publish("charges", Charges.ToJsonString(), ct);
             if (archive is not null)
             {

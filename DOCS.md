@@ -61,7 +61,8 @@ All on one MQTT device, **Meralco Bill**.
 
 | Entity | Notes |
 |---|---|
-| `sensor.meralco_bill_amount_due` | What you owe now; 0 once paid |
+| `sensor.meralco_bill_amount_due` | What you owe now; 0 once paid, below 0 if Meralco shows a credit |
+| `sensor.meralco_bill_advance_paid` | Payments in advance that no bill has used yet, as you entered them |
 | `sensor.meralco_bill_due_date` | Timestamp, midnight at the start of the due date |
 | `sensor.meralco_bill_bill_amount` | "Please pay" on the latest bill |
 | `sensor.meralco_bill_electricity_cost` | Real cost before credits; every charge is an attribute |
@@ -105,6 +106,10 @@ triggers:
   - trigger: time
     at: sensor.meralco_bill_next_reading_date
 ```
+
+## Paying in advance
+
+Meralco's app data has no list of payments, so the add-on cannot see one by itself. Add it under **Paid in advance** on the add-on page. It counts as received when the amount due goes below zero, or when the next bill takes it off as Applied Credits, and you get a notification (needs `notify_service`). If a bill still asks for money while part of your payment is missing, the notification says so.
 
 ## Bills
 
